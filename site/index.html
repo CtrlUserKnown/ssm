@@ -6,244 +6,1604 @@
   <title>ssm — SSH session manager</title>
   <meta name="description" content="A terminal UI for managing SSH sessions with secure password storage, live reachability probing, tags, and vim-style navigation.">
   <link rel="icon" href="img/svg/ssm_icon_color.svg" type="image/svg+xml">
-  <meta name="theme-color" content="#1a1a1a">
-
+  <meta name="theme-color" content="#121212">
   <meta property="og:type" content="website">
   <meta property="og:url" content="https://ctrluserknown.github.io/ssm/">
   <meta property="og:title" content="ssm — SSH session manager">
   <meta property="og:description" content="A terminal UI for managing SSH sessions with secure password storage, live reachability probing, tags, and vim-style navigation.">
   <meta property="og:image" content="https://ctrluserknown.github.io/ssm/img/svg/ssm_icon_color.svg">
-
-  <meta name="twitter:card" content="summary">
-  <meta name="twitter:url" content="https://ctrluserknown.github.io/ssm/">
-  <meta name="twitter:title" content="ssm — SSH session manager">
-  <meta name="twitter:description" content="A terminal UI for managing SSH sessions with secure password storage, live reachability probing, tags, and vim-style navigation.">
-  <meta name="twitter:image" content="https://ctrluserknown.github.io/ssm/img/svg/ssm_icon_color.svg">
-
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-  <link rel="stylesheet" href="css/style.css">
+  <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500;600;700&display=swap" rel="stylesheet">
+  <style>
+    *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+
+    :root {
+      --bg: #121212;
+      --bg-surface: #1a1a1a;
+      --bg-elevated: #222222;
+      --green: #4ade80;
+      --green-dim: rgba(74, 222, 128, 0.12);
+      --green-mid: rgba(74, 222, 128, 0.25);
+      --cyan: #38bdf8;
+      --cyan-dim: rgba(56, 189, 248, 0.12);
+      --border: #334155;
+      --border-dim: #1e293b;
+      --text: #e2e8f0;
+      --text-dim: #94a3b8;
+      --text-muted: #64748b;
+      --red: #f87171;
+      --yellow: #facc15;
+      --mono: "JetBrains Mono", "Fira Code", "SF Mono", "Cascadia Code", ui-monospace, monospace;
+    }
+
+    html { font-size: 16px; scroll-behavior: smooth; }
+
+    body {
+      font-family: var(--mono);
+      background: var(--bg);
+      color: var(--text);
+      line-height: 1.5;
+      min-height: 100vh;
+      -webkit-font-smoothing: antialiased;
+    }
+
+    a { color: var(--green); text-decoration: none; }
+    a:hover { opacity: 0.85; }
+    button { font-family: inherit; cursor: pointer; border: none; background: none; color: inherit; }
+    input { font-family: inherit; }
+    ::selection { background: var(--green-mid); color: #fff; }
+
+    /* ── Page Layout ──────────────────────────────────────── */
+
+    .page { display: flex; flex-direction: column; min-height: 100vh; }
+
+    /* ── Top Bar ──────────────────────────────────────────── */
+
+    .topbar {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding: 0.6rem 1.25rem;
+      border-bottom: 1px solid var(--border-dim);
+      flex-shrink: 0;
+      position: relative;
+      z-index: 50;
+    }
+
+    .topbar__left {
+      display: flex;
+      align-items: center;
+      gap: 1rem;
+    }
+
+    .topbar__brand {
+      display: flex;
+      align-items: center;
+      gap: 0.6rem;
+    }
+
+    .topbar__logo {
+      height: 20px;
+      width: auto;
+    }
+
+    .topbar__name {
+      font-size: 0.95rem;
+      font-weight: 700;
+      color: var(--text);
+      letter-spacing: -0.02em;
+    }
+
+    .topbar__sep {
+      color: var(--border);
+      font-weight: 400;
+    }
+
+    .topbar__tagline {
+      font-size: 0.7rem;
+      color: var(--text-muted);
+      letter-spacing: 0.04em;
+    }
+
+    .topbar__right {
+      display: flex;
+      align-items: center;
+      gap: 1rem;
+    }
+
+    .topbar__version {
+      font-size: 0.7rem;
+      color: var(--text-muted);
+      background: var(--bg-elevated);
+      padding: 0.15rem 0.5rem;
+      border-radius: 4px;
+      border: 1px solid var(--border-dim);
+    }
+
+    .topbar__dot {
+      width: 7px;
+      height: 7px;
+      border-radius: 50%;
+      background: var(--green);
+      animation: pulse 2s ease-in-out infinite;
+    }
+
+    .topbar__nav {
+      display: flex;
+      gap: 0.75rem;
+    }
+
+    .topbar__nav a {
+      font-size: 0.7rem;
+      color: var(--text-muted);
+      padding: 0.2rem 0.4rem;
+      border-radius: 3px;
+      transition: color 0.15s, background 0.15s;
+    }
+
+    .topbar__nav a:hover,
+    .topbar__nav a.active {
+      color: var(--text);
+      background: var(--bg-elevated);
+      opacity: 1;
+    }
+
+    .topbar__github {
+      display: flex;
+      align-items: center;
+      gap: 0.35rem;
+    }
+
+    .topbar__github svg {
+      width: 14px;
+      height: 14px;
+      fill: currentColor;
+    }
+
+    /* ── Terminal Container ───────────────────────────────── */
+
+    .terminal {
+      display: flex;
+      flex-direction: column;
+      margin: 0.75rem 1.5rem;
+      border: 1px solid var(--border-dim);
+      border-radius: 8px;
+      overflow: hidden;
+      position: relative;
+      height: min(520px, calc(100vh - 280px));
+      min-height: 380px;
+    }
+
+    .terminal::before {
+      content: "";
+      position: absolute;
+      top: 50%;
+      left: 50%;
+      transform: translate(-50%, -50%);
+      width: 500px;
+      height: 500px;
+      background: radial-gradient(circle, rgba(74, 222, 128, 0.03) 0%, transparent 70%);
+      pointer-events: none;
+      z-index: 0;
+    }
+
+    /* ── TUI Header ───────────────────────────────────────── */
+
+    .tui-header {
+      padding: 0.35rem 0.75rem;
+      border-bottom: 1px solid var(--border-dim);
+      display: flex;
+      justify-content: space-between;
+      font-size: 0.7rem;
+      color: var(--text-muted);
+      white-space: pre;
+      position: relative;
+      z-index: 1;
+      flex-shrink: 0;
+    }
+
+    .tui-header__left { color: var(--green); font-weight: 600; }
+    .tui-header__right { color: var(--text-muted); }
+
+    /* ── Column Headers ───────────────────────────────────── */
+
+    .tui-cols {
+      display: flex;
+      align-items: center;
+      padding: 0.3rem 0.75rem;
+      font-size: 0.6rem;
+      font-weight: 600;
+      color: var(--text-muted);
+      text-transform: uppercase;
+      letter-spacing: 0.06em;
+      border-bottom: 1px solid var(--border-dim);
+      flex-shrink: 0;
+      position: relative;
+      z-index: 1;
+      user-select: none;
+    }
+
+    .col-cursor { width: 20px; flex-shrink: 0; }
+    .col-glyph { width: 16px; flex-shrink: 0; }
+    .col-name { width: 140px; flex-shrink: 0; }
+    .col-host { flex: 1; min-width: 0; }
+    .col-port { width: 50px; flex-shrink: 0; text-align: right; }
+    .col-ping { width: 60px; flex-shrink: 0; text-align: right; }
+    .col-spark { width: 56px; flex-shrink: 0; }
+    .col-tags { width: 130px; flex-shrink: 0; }
+
+    /* ── Session List ─────────────────────────────────────── */
+
+    .tui-body {
+      flex: 1;
+      overflow-y: auto;
+      overflow-x: hidden;
+      position: relative;
+      z-index: 1;
+      scroll-behavior: smooth;
+    }
+
+    .tui-body::-webkit-scrollbar { width: 4px; }
+    .tui-body::-webkit-scrollbar-track { background: transparent; }
+    .tui-body::-webkit-scrollbar-thumb { background: var(--border); border-radius: 2px; }
+
+    .session-row {
+      display: flex;
+      align-items: center;
+      padding: 0.35rem 0.75rem;
+      font-size: 0.7rem;
+      cursor: pointer;
+      transition: background 0.08s;
+      border-radius: 0;
+      position: relative;
+    }
+
+    .session-row:hover { background: rgba(74, 222, 128, 0.04); }
+
+    .session-row.selected {
+      background: var(--green-dim);
+    }
+
+    .session-row.selected .cell-name { color: #fff; font-weight: 600; }
+
+    .cell-cursor {
+      width: 20px;
+      flex-shrink: 0;
+      color: var(--green);
+      font-weight: 700;
+    }
+
+    .cell-glyph {
+      width: 16px;
+      flex-shrink: 0;
+    }
+
+    .cell-name {
+      width: 140px;
+      flex-shrink: 0;
+      color: var(--text);
+      font-weight: 500;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+    }
+
+    .cell-host {
+      flex: 1;
+      min-width: 0;
+      color: var(--text-dim);
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+    }
+
+    .cell-port {
+      width: 50px;
+      flex-shrink: 0;
+      text-align: right;
+      color: var(--text-muted);
+    }
+
+    .cell-ping {
+      width: 60px;
+      flex-shrink: 0;
+      text-align: right;
+      color: var(--text-muted);
+    }
+
+    .cell-spark {
+      width: 56px;
+      flex-shrink: 0;
+      display: flex;
+      align-items: center;
+    }
+
+    .sparkline {
+      display: flex;
+      gap: 1px;
+      align-items: flex-end;
+      height: 14px;
+    }
+
+    .spark-bar {
+      width: 3px;
+      border-radius: 1px;
+      transition: height 0.4s ease;
+    }
+
+    .cell-tags {
+      width: 130px;
+      flex-shrink: 0;
+      color: var(--text-muted);
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+    }
+
+    .tag-badge {
+      display: inline-block;
+      font-size: 0.55rem;
+      padding: 0.05rem 0.3rem;
+      border-radius: 3px;
+      background: var(--bg-elevated);
+      border: 1px solid var(--border-dim);
+      color: var(--text-dim);
+      margin-right: 0.2rem;
+    }
+
+    .search-hl {
+      background: var(--green-mid);
+      color: #fff;
+      border-radius: 2px;
+      padding: 0 1px;
+    }
+
+    /* ── Status Bar / Description ─────────────────────────── */
+
+    .tui-status {
+      padding: 0.25rem 0.75rem;
+      font-size: 0.65rem;
+      color: var(--text-dim);
+      border-top: 1px solid var(--border-dim);
+      min-height: 1.6em;
+      display: flex;
+      align-items: center;
+      position: relative;
+      z-index: 1;
+      flex-shrink: 0;
+      overflow: hidden;
+    }
+
+    .tui-status__prompt { color: var(--text-muted); margin-right: 0.35rem; }
+
+    .flash-msg {
+      color: var(--green);
+      animation: flash-in 0.15s ease;
+    }
+
+    /* ── Footer Hotkeys ───────────────────────────────────── */
+
+    .tui-footer {
+      display: flex;
+      align-items: center;
+      gap: 0.15rem;
+      padding: 0.3rem 0.75rem;
+      border-top: 1px solid var(--border-dim);
+      font-size: 0.6rem;
+      color: var(--text-muted);
+      flex-shrink: 0;
+      position: relative;
+      z-index: 1;
+      overflow-x: auto;
+      white-space: nowrap;
+      user-select: none;
+    }
+
+    .tui-footer::-webkit-scrollbar { display: none; }
+
+    .hotkey {
+      display: inline-flex;
+      align-items: center;
+      gap: 0.25rem;
+      padding: 0.1rem 0.35rem;
+      border-radius: 3px;
+      cursor: pointer;
+      transition: background 0.1s, color 0.1s;
+      flex-shrink: 0;
+    }
+
+    .hotkey:hover {
+      background: var(--bg-elevated);
+      color: var(--text);
+    }
+
+    .hotkey__key {
+      color: var(--text);
+      font-weight: 600;
+    }
+
+    .hotkey__label {
+      color: var(--text-muted);
+    }
+
+    .hotkey__sep {
+      color: var(--border);
+      margin: 0 0.15rem;
+    }
+
+    /* ── Search Mode ──────────────────────────────────────── */
+
+    .search-bar {
+      display: none;
+      align-items: center;
+      gap: 0.35rem;
+      padding: 0.25rem 0.75rem;
+      border-top: 1px solid var(--border-dim);
+      font-size: 0.65rem;
+      flex-shrink: 0;
+      position: relative;
+      z-index: 1;
+    }
+
+    .search-bar.active { display: flex; }
+
+    .search-bar__prompt { color: var(--green); font-weight: 600; }
+
+    .search-bar__input {
+      background: none;
+      border: none;
+      color: var(--text);
+      font-size: 0.65rem;
+      outline: none;
+      width: 200px;
+      caret-color: var(--green);
+    }
+
+    .search-bar__hint {
+      margin-left: auto;
+      color: var(--text-muted);
+      font-size: 0.55rem;
+    }
+
+    /* ── Connection Overlay ───────────────────────────────── */
+
+    .conn-overlay {
+      position: absolute;
+      inset: 0;
+      background: var(--bg);
+      z-index: 20;
+      display: none;
+      flex-direction: column;
+      padding: 1rem;
+      font-size: 0.7rem;
+      overflow: hidden;
+    }
+
+    .conn-overlay.active { display: flex; }
+
+    .conn-overlay__header {
+      color: var(--text-muted);
+      margin-bottom: 0.75rem;
+      padding-bottom: 0.5rem;
+      border-bottom: 1px solid var(--border-dim);
+      flex-shrink: 0;
+    }
+
+    #conn-output {
+      flex: 1;
+      overflow-y: auto;
+      overflow-x: hidden;
+    }
+
+    #conn-output::-webkit-scrollbar { width: 4px; }
+    #conn-output::-webkit-scrollbar-track { background: transparent; }
+    #conn-output::-webkit-scrollbar-thumb { background: var(--border); border-radius: 2px; }
+
+    .conn-line {
+      color: var(--text-dim);
+      margin-bottom: 0.15rem;
+      opacity: 0;
+      animation: conn-line-in 0.12s ease forwards;
+    }
+
+    .conn-line--cmd { color: var(--green); }
+    .conn-line--info { color: var(--text-muted); }
+    .conn-line--ok { color: var(--green); }
+    .conn-line--warn { color: var(--yellow); }
+    .conn-line--page {
+      color: var(--text-dim);
+      font-size: 0.65rem;
+      line-height: 1.55;
+      white-space: pre-wrap;
+      word-break: break-word;
+    }
+
+    .conn-prompt {
+      margin-top: 0.5rem;
+      color: var(--green);
+    }
+
+    .conn-cursor {
+      display: inline-block;
+      width: 7px;
+      height: 14px;
+      background: var(--green);
+      animation: blink 1s step-end infinite;
+      vertical-align: text-bottom;
+      margin-left: 2px;
+    }
+
+    /* ── Add Modal ────────────────────────────────────────── */
+
+    .modal-backdrop {
+      position: absolute;
+      inset: 0;
+      background: rgba(0, 0, 0, 0.65);
+      z-index: 30;
+      display: none;
+      align-items: center;
+      justify-content: center;
+      animation: fade-in 0.12s ease;
+    }
+
+    .modal-backdrop.active { display: flex; }
+
+    .modal {
+      background: var(--bg-surface);
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      width: 380px;
+      max-width: 92%;
+      box-shadow: 0 24px 64px rgba(0, 0, 0, 0.6);
+      animation: modal-in 0.15s ease;
+    }
+
+    .modal__header {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding: 0.75rem 1rem;
+      border-bottom: 1px solid var(--border-dim);
+    }
+
+    .modal__title {
+      font-size: 0.8rem;
+      font-weight: 600;
+      color: var(--text);
+    }
+
+    .modal__close {
+      font-size: 0.7rem;
+      color: var(--text-muted);
+      padding: 0.15rem 0.3rem;
+      border-radius: 3px;
+      transition: color 0.1s, background 0.1s;
+    }
+
+    .modal__close:hover { color: var(--text); background: var(--bg-elevated); }
+
+    .modal__body { padding: 1rem; }
+
+    .form-grid {
+      display: grid;
+      grid-template-columns: 70px 1fr;
+      gap: 0.5rem 0.75rem;
+      align-items: center;
+    }
+
+    .form-label {
+      font-size: 0.65rem;
+      color: var(--text-muted);
+      text-transform: uppercase;
+      letter-spacing: 0.04em;
+    }
+
+    .form-input {
+      background: var(--bg);
+      border: 1px solid var(--border-dim);
+      border-radius: 4px;
+      padding: 0.4rem 0.6rem;
+      font-size: 0.7rem;
+      color: var(--text);
+      outline: none;
+      transition: border-color 0.15s;
+      width: 100%;
+    }
+
+    .form-input:focus { border-color: var(--green); }
+
+    .form-input::placeholder { color: var(--text-muted); }
+
+    .modal__footer {
+      display: flex;
+      justify-content: flex-end;
+      gap: 0.5rem;
+      padding: 0.75rem 1rem;
+      border-top: 1px solid var(--border-dim);
+    }
+
+    .btn {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      padding: 0.4rem 0.9rem;
+      border-radius: 5px;
+      font-size: 0.7rem;
+      font-weight: 500;
+      transition: background 0.12s, border-color 0.12s, color 0.12s;
+    }
+
+    .btn--ghost {
+      background: transparent;
+      color: var(--text-dim);
+      border: 1px solid var(--border);
+    }
+
+    .btn--ghost:hover { color: var(--text); border-color: var(--text-muted); }
+
+    .btn--primary {
+      background: var(--green);
+      color: #0a0e17;
+      border: 1px solid var(--green);
+      font-weight: 600;
+    }
+
+    .btn--primary:hover { opacity: 0.9; }
+
+    /* ── Info Section ─────────────────────────────────────── */
+
+    .info-section {
+      margin: 1rem 1.5rem;
+      padding: 1.5rem 0;
+      border-top: 1px solid var(--border-dim);
+      flex-shrink: 0;
+    }
+
+    .info-grid {
+      display: grid;
+      grid-template-columns: repeat(3, 1fr);
+      gap: 1rem;
+    }
+
+    .info-card {
+      background: var(--bg-surface);
+      border: 1px solid var(--border-dim);
+      border-radius: 6px;
+      padding: 1rem;
+      transition: border-color 0.15s;
+    }
+
+    .info-card:hover { border-color: var(--border); }
+
+    .info-card__icon {
+      font-size: 1rem;
+      margin-bottom: 0.5rem;
+      color: var(--green);
+    }
+
+    .info-card h3 {
+      font-size: 0.8rem;
+      font-weight: 600;
+      color: var(--text);
+      margin-bottom: 0.3rem;
+    }
+
+    .info-card p {
+      font-size: 0.7rem;
+      color: var(--text-muted);
+      line-height: 1.5;
+    }
+
+    /* ── Bottom Bar ───────────────────────────────────────── */
+
+    .bottombar {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding: 0.5rem 1.5rem;
+      border-top: 1px solid var(--border-dim);
+      flex-shrink: 0;
+    }
+
+    .bottombar__left {
+      font-size: 0.65rem;
+      color: var(--text-muted);
+    }
+
+    .bottombar__left span { color: var(--green); }
+
+    .bottombar__right {
+      display: flex;
+      gap: 0.75rem;
+    }
+
+    .bottombar__right a {
+      font-size: 0.65rem;
+      color: var(--text-muted);
+      transition: color 0.15s;
+    }
+
+    .bottombar__right a:hover { color: var(--text); }
+
+    /* ── Animations ───────────────────────────────────────── */
+
+    @keyframes pulse {
+      0%, 100% { opacity: 1; }
+      50% { opacity: 0.4; }
+    }
+
+    @keyframes blink {
+      0%, 100% { opacity: 1; }
+      50% { opacity: 0; }
+    }
+
+    @keyframes flash-in {
+      from { opacity: 0; transform: translateY(3px); }
+      to { opacity: 1; transform: translateY(0); }
+    }
+
+    @keyframes conn-line-in {
+      from { opacity: 0; }
+      to { opacity: 1; }
+    }
+
+    @keyframes fade-in {
+      from { opacity: 0; }
+      to { opacity: 1; }
+    }
+
+    @keyframes modal-in {
+      from { opacity: 0; transform: scale(0.96) translateY(6px); }
+      to { opacity: 1; transform: scale(1) translateY(0); }
+    }
+
+    /* ── Responsive · 900px ──────────────────────────────── */
+
+    @media (max-width: 900px) {
+      .info-grid { grid-template-columns: repeat(2, 1fr); }
+      .topbar__tagline { display: none; }
+      .col-tags { display: none; }
+      .cell-tags { display: none; }
+    }
+
+    /* ── Responsive · 640px ──────────────────────────────── */
+
+    @media (max-width: 640px) {
+      .terminal { margin: 0.5rem 0.75rem; }
+      .info-section { margin: 0.5rem 0.75rem; }
+      .bottombar { padding: 0.5rem 0.75rem; }
+      .topbar { padding: 0.5rem 0.75rem; }
+      .col-ping { display: none; }
+      .cell-ping { display: none; }
+      .col-spark { display: none; }
+      .cell-spark { display: none; }
+      .col-name { width: 100px; }
+      .cell-name { width: 100px; }
+      .topbar__nav { display: none; }
+      .info-grid { grid-template-columns: 1fr; }
+    }
+
+    /* ── Responsive · 480px ──────────────────────────────── */
+
+    @media (max-width: 480px) {
+      .col-port { display: none; }
+      .cell-port { display: none; }
+      .col-host { display: none; }
+      .cell-host { display: none; }
+      .col-name { width: auto; flex: 1; }
+      .cell-name { width: auto; flex: 1; }
+      .topbar__version { display: none; }
+      .tui-footer { gap: 0; }
+      .hotkey { padding: 0.1rem 0.25rem; font-size: 0.55rem; }
+      .info-section { display: none; }
+    }
+  </style>
 </head>
 <body>
+  <div class="page">
 
-  <nav class="nav" aria-label="Main navigation">
-    <div class="nav__inner">
-      <a href="index.html" class="nav__logo" aria-label="ssm home">
-        <img src="img/svg/ssm_logo_color.svg" alt="ssm">
-      </a>
-      <button class="nav__toggle" aria-label="Toggle menu" aria-expanded="false">
-        <span></span>
-        <span></span>
-        <span></span>
-      </button>
-      <div class="nav__menu">
-        <div class="nav__links">
-          <a href="index.html">Home</a>
+    <!-- ── Top Bar ────────────────────────────────────────── -->
+    <header class="topbar">
+      <div class="topbar__left">
+        <div class="topbar__brand">
+          <img class="topbar__logo" src="img/svg/ssm_logo_color.svg" alt="ssm">
+          <span class="topbar__name">ssm</span>
+        </div>
+        <span class="topbar__sep">|</span>
+        <span class="topbar__tagline">SSH session manager</span>
+      </div>
+      <div class="topbar__right">
+        <span class="topbar__version" id="version-tag">v1.0.0</span>
+        <span class="topbar__dot" title="Live demo"></span>
+        <nav class="topbar__nav">
           <a href="about.html">About</a>
           <a href="docs.html">Docs</a>
           <a href="changelog.html">Changelog</a>
-        </div>
-        <a class="nav__github" href="https://github.com/CtrlUserKnown/ssm" target="_blank" rel="noopener noreferrer" aria-label="GitHub repository">
-          <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M8 0C3.58 0 0 3.58 0 8c0 3.54 2.29 6.53 5.47 7.59.4.07.55-.17.55-.38 0-.19-.01-.82-.01-1.49-2.01.37-2.53-.49-2.69-.94-.09-.23-.48-.94-.82-1.13-.28-.15-.68-.52-.01-.53.63-.01 1.08.58 1.23.82.72 1.21 1.87.87 2.33.66.07-.52.28-.87.51-1.07-1.78-.2-3.64-.89-3.64-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82.64-.18 1.32-.27 2-.27.68 0 1.36.09 2 .27 1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48 0 1.07-.01 1.93-.01 2.2 0 .21.15.46.55.38A8.013 8.013 0 0016 8c0-4.42-3.58-8-8-8z"></path></svg>
-          GitHub
-        </a>
-      </div>
-    </div>
-  </nav>
-
-  <main>
-    <section class="hero">
-      <div class="container">
-        <div class="hero__content">
-          <div class="hero__left">
-            <p class="hero__eyebrow">
-              <span class="dot"></span>
-              SSH session manager · a Rust binary
-            </p>
-            <h1 class="hero__title">Your SSH sessions,<br>organized.</h1>
-            <p class="hero__lede">
-              A terminal UI for managing SSH sessions with <strong>secure password storage</strong>,
-              live reachability probing, tags, and vim-style navigation.
-              Passwords never touch disk, <strong>ssh config import</strong> just works,
-              and every host lights up green when it's reachable.
-            </p>
-            <div class="hero__actions">
-              <a href="docs.html" class="btn btn-primary">Get started</a>
-              <a href="about.html" class="btn btn-secondary">Learn more</a>
-            </div>
-            <div class="hero__install" aria-label="Install command">
-              <span class="hero__install-prompt" aria-hidden="true">$</span>
-              <code id="install-cmd">cargo install ssm</code>
-              <button class="hero__install-copy" id="copy-btn" aria-label="Copy install command">Copy</button>
-            </div>
-          </div>
-          <div class="hero__right">
-            <div class="tui-demo">
-              <div class="tui-demo__bar">
-                <div class="tui-demo__dots">
-                  <span class="tui-demo__dot tui-demo__dot--red" aria-hidden="true"></span>
-                  <span class="tui-demo__dot tui-demo__dot--yellow" aria-hidden="true"></span>
-                  <span class="tui-demo__dot tui-demo__dot--green" aria-hidden="true"></span>
-                </div>
-                <span class="tui-demo__title">ssm — zsh</span>
-              </div>
-              <div class="tui-demo__body" id="ssm-tui-demo"></div>
-            </div>
-          </div>
-        </div>
-      </div>
-    </section>
-
-    <hr class="divider">
-
-    <section class="section" aria-labelledby="features-heading">
-      <div class="container">
-        <h2 class="section-heading" id="features-heading">What you get</h2>
-        <p class="section-sub">Everything wired up from the first run.</p>
-        <div class="grid-3" role="list">
-
-          <div class="card" role="listitem">
-            <div class="card__icon card__icon--blue" aria-hidden="true">
-              <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="3" width="20" height="14" rx="2" ry="2"></rect><line x1="8" y1="21" x2="16" y2="21"></line><line x1="12" y1="17" x2="12" y2="21"></line></svg>
-            </div>
-            <h3>Session Management</h3>
-            <p>Add, edit, delete SSH sessions from a rich TUI. Vim-style navigation with j/k, search, and a which-key menu system.</p>
-          </div>
-
-          <div class="card" role="listitem">
-            <div class="card__icon card__icon--green" aria-hidden="true">
-              <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"></path></svg>
-            </div>
-            <h3>Secure Passwords</h3>
-            <p>Passwords are stored in your OS keychain, never on disk. Served to ssh via SSH_ASKPASS with one-time nonce protection.</p>
-          </div>
-
-          <div class="card" role="listitem">
-            <div class="card__icon card__icon--cyan" aria-hidden="true">
-              <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"></path><polyline points="14 2 14 8 20 8"></polyline><line x1="12" y1="18" x2="12" y2="12"></line><polyline points="9 15 12 18 15 15"></polyline></svg>
-            </div>
-            <h3>SSH Config Import</h3>
-            <p>Import sessions from ~/.ssh/config automatically. Carries HostName, Port, User, and ProxyJump directives.</p>
-          </div>
-
-          <div class="card" role="listitem">
-            <div class="card__icon card__icon--purple" aria-hidden="true">
-              <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M20.59 13.41l-7.17 7.17a2 2 0 0 1-2.83 0L2 12V2h10l8.59 8.59a2 2 0 0 1 0 2.82z"></path><line x1="7" y1="7" x2="7.01" y2="7"></line></svg>
-            </div>
-            <h3>Tags &amp; Groups</h3>
-            <p>Tag sessions with free-form labels. Filter by tag to focus on a group. Search matches tags too.</p>
-          </div>
-
-          <div class="card" role="listitem">
-            <div class="card__icon card__icon--yellow" aria-hidden="true">
-              <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="22 12 18 12 15 21 9 3 6 12 2 12"></polyline></svg>
-            </div>
-            <h3>Live Probing</h3>
-            <p>Background TCP probes show latency sparklines and color-coded reachability. Toggle at runtime.</p>
-          </div>
-
-          <div class="card" role="listitem">
-            <div class="card__icon card__icon--red" aria-hidden="true">
-              <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="13.5" cy="6.5" r="2.5"></circle><circle cx="17.5" cy="15.5" r="2.5"></circle><circle cx="8.5" cy="15.5" r="2.5"></circle><path d="M12 2C6.5 2 2 6.5 2 12s4.5 10 10 10 10-4.5 10-10S17.5 2 12 2z"></path></svg>
-            </div>
-            <h3>Themes</h3>
-            <p>7 built-in themes: noir-cat, catppuccin, gruvbox, nord, tokyo-night, knew-pines, and auto. Switch live from the TUI.</p>
-          </div>
-
-        </div>
-      </div>
-    </section>
-
-    <hr class="divider">
-
-    <section class="section" aria-labelledby="stack-heading">
-      <div class="container">
-        <h2 class="section-heading" id="stack-heading">The stack</h2>
-        <p class="section-sub">Built on tools you already trust.</p>
-        <div class="tool-list" role="list">
-
-          <div class="tool-item" role="listitem">
-            <span class="tool-name">SSH</span>
-            <span class="tool-desc">The OpenSSH client, your connection to every host</span>
-          </div>
-
-          <div class="tool-item" role="listitem">
-            <span class="tool-name">OS Keychain</span>
-            <span class="tool-desc">macOS Keychain and Linux Secret Service for passwords</span>
-          </div>
-
-          <div class="tool-item" role="listitem">
-            <span class="tool-name">SSH_ASKPASS</span>
-            <span class="tool-desc">Zero-exposure password delivery to ssh (OpenSSH 8.4+)</span>
-          </div>
-
-          <div class="tool-item" role="listitem">
-            <span class="tool-name">ProxyJump</span>
-            <span class="tool-desc">Jump through bastion hosts with per-session configuration</span>
-          </div>
-
-          <div class="tool-item" role="listitem">
-            <span class="tool-name">ratatui</span>
-            <span class="tool-desc">Rust TUI framework for the terminal interface</span>
-          </div>
-
-          <div class="tool-item" role="listitem">
-            <span class="tool-name">serde</span>
-            <span class="tool-desc">Serialization for session and config persistence</span>
-          </div>
-
-        </div>
-      </div>
-    </section>
-
-    <hr class="divider">
-
-    <section class="section-sm" aria-label="Call to action">
-      <div class="container">
-        <div class="cta-block">
-          <h2>Ready to manage your sessions?</h2>
-          <p>Install ssm and have a working SSH session manager in seconds.</p>
-          <div class="hero__actions">
-            <a href="docs.html" class="btn btn-primary">Read the docs</a>
-            <a href="https://github.com/CtrlUserKnown/ssm" class="btn btn-secondary" target="_blank" rel="noopener noreferrer">View on GitHub</a>
-          </div>
-        </div>
-      </div>
-    </section>
-  </main>
-
-  <footer class="footer" aria-label="Site footer">
-    <div class="container">
-      <div class="footer__inner">
-        <div class="footer__brand">
-          <img src="img/svg/ssm_icon_color.svg" alt="" width="18" height="18" aria-hidden="true">
-          <span class="footer__copy">ssm by CtrlUserKnown</span>
-        </div>
-        <nav class="footer__nav" aria-label="Footer navigation">
-          <a href="about.html">About</a>
-          <a href="docs.html">Docs</a>
-          <a href="changelog.html">Changelog</a>
-          <a href="https://github.com/CtrlUserKnown/ssm" target="_blank" rel="noopener noreferrer">GitHub</a>
+          <a class="topbar__github" href="https://github.com/CtrlUserKnown/ssm" target="_blank" rel="noopener noreferrer">
+            <svg viewBox="0 0 16 16"><path d="M8 0C3.58 0 0 3.58 0 8c0 3.54 2.29 6.53 5.47 7.59.4.07.55-.17.55-.38 0-.19-.01-.82-.01-1.49-2.01.37-2.53-.49-2.69-.94-.09-.23-.48-.94-.82-1.13-.28-.15-.68-.52-.01-.53.63-.01 1.08.58 1.23.82.72 1.21 1.87.87 2.33.66.07-.52.28-.87.51-1.07-1.78-.2-3.64-.89-3.64-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82.64-.18 1.32-.27 2-.27.68 0 1.36.09 2 .27 1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48 0 1.07-.01 1.93-.01 2.2 0 .21.15.46.55.38A8.013 8.013 0 0016 8c0-4.42-3.58-8-8-8z"></path></svg>
+            GitHub
+          </a>
         </nav>
       </div>
-    </div>
-  </footer>
+    </header>
 
-  <script src="js/nav.js"></script>
-  <script src="js/demo.js"></script>
+    <!-- ── Terminal Container ──────────────────────────────── -->
+    <div class="terminal" id="terminal">
+
+      <!-- TUI Header Line -->
+      <div class="tui-header">
+        <span class="tui-header__left"> ssm </span>
+        <span class="tui-header__right"> v1.0.0 </span>
+      </div>
+
+      <!-- Column Headers -->
+      <div class="tui-cols">
+        <span class="col-cursor"></span>
+        <span class="col-glyph"></span>
+        <span class="col-name">NAME</span>
+        <span class="col-host">HOST</span>
+        <span class="col-port">PORT</span>
+        <span class="col-ping">PING</span>
+        <span class="col-spark"></span>
+        <span class="col-tags">TAGS</span>
+      </div>
+
+      <!-- Session List -->
+      <div class="tui-body" id="session-list"></div>
+
+      <!-- Status Bar -->
+      <div class="tui-status" id="status-bar">
+        <span class="tui-status__prompt">&#x203A;</span>
+        <span id="status-text"></span>
+      </div>
+
+      <!-- Search Bar (hidden by default) -->
+      <div class="search-bar" id="search-bar">
+        <span class="search-bar__prompt">/</span>
+        <input class="search-bar__input" id="search-input" type="text" placeholder="filter sessions..." autocomplete="off" spellcheck="false">
+        <span class="search-bar__hint">enter apply &middot; esc cancel</span>
+      </div>
+
+      <!-- Footer Hotkey Bar -->
+      <div class="tui-footer" id="footer-bar">
+        <span class="hotkey" data-action="up"><span class="hotkey__key">j</span><span class="hotkey__sep">/</span><span class="hotkey__key">k</span> <span class="hotkey__label">move</span></span>
+        <span class="hotkey__sep">|</span>
+        <span class="hotkey" data-action="connect"><span class="hotkey__key">enter</span> <span class="hotkey__label">connect</span></span>
+        <span class="hotkey__sep">|</span>
+        <span class="hotkey" data-action="add"><span class="hotkey__key">a</span> <span class="hotkey__label">add</span></span>
+        <span class="hotkey__sep">|</span>
+        <span class="hotkey" data-action="edit"><span class="hotkey__key">e</span> <span class="hotkey__label">edit</span></span>
+        <span class="hotkey__sep">|</span>
+        <span class="hotkey" data-action="search"><span class="hotkey__key">/</span> <span class="hotkey__label">search</span></span>
+        <span class="hotkey__sep">|</span>
+        <span class="hotkey" data-action="tags"><span class="hotkey__key">T</span> <span class="hotkey__label">tags</span></span>
+        <span class="hotkey__sep">|</span>
+        <span class="hotkey" data-action="menu"><span class="hotkey__key">space</span> <span class="hotkey__label">menu</span></span>
+        <span class="hotkey__sep">|</span>
+        <span class="hotkey" data-action="quit"><span class="hotkey__key">q</span> <span class="hotkey__label">quit</span></span>
+      </div>
+
+      <!-- Connection Overlay -->
+      <div class="conn-overlay" id="conn-overlay">
+        <div class="conn-overlay__header" id="conn-header"></div>
+        <div id="conn-output"></div>
+      </div>
+
+      <!-- Add/Edit Modal -->
+      <div class="modal-backdrop" id="modal-backdrop">
+        <div class="modal">
+          <div class="modal__header">
+            <span class="modal__title" id="modal-title">Add New Session</span>
+            <button class="modal__close" id="modal-close">esc</button>
+          </div>
+          <div class="modal__body">
+            <div class="form-grid">
+              <label class="form-label" for="field-name">Name</label>
+              <input class="form-input" id="field-name" type="text" placeholder="e.g. production">
+
+              <label class="form-label" for="field-host">Host</label>
+              <input class="form-input" id="field-host" type="text" placeholder="e.g. prod.example.com">
+
+              <label class="form-label" for="field-user">User</label>
+              <input class="form-input" id="field-user" type="text" placeholder="e.g. deploy">
+
+              <label class="form-label" for="field-port">Port</label>
+              <input class="form-input" id="field-port" type="text" placeholder="22" value="22">
+
+              <label class="form-label" for="field-proxy">ProxyJump</label>
+              <input class="form-input" id="field-proxy" type="text" placeholder="optional jump host">
+
+              <label class="form-label" for="field-tags">Tags</label>
+              <input class="form-input" id="field-tags" type="text" placeholder="comma-separated, e.g. prod, web">
+            </div>
+          </div>
+          <div class="modal__footer">
+            <button class="btn btn--ghost" id="modal-cancel">Cancel</button>
+            <button class="btn btn--primary" id="modal-save">Save</button>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- ── Info Section ────────────────────────────────────── -->
+    <section class="info-section">
+      <div class="info-grid">
+        <div class="info-card">
+          <div class="info-card__icon">&#x25C6;</div>
+          <h3>Session Management</h3>
+          <p>Add, edit, delete SSH sessions from a rich TUI. Vim-style navigation with j/k, search, and a which-key menu system.</p>
+        </div>
+        <div class="info-card">
+          <div class="info-card__icon">&#x25C6;</div>
+          <h3>Secure Passwords</h3>
+          <p>Passwords stored in your OS keychain, never on disk. Served to ssh via SSH_ASKPASS with one-time nonce protection.</p>
+        </div>
+        <div class="info-card">
+          <div class="info-card__icon">&#x25C6;</div>
+          <h3>Live Probing</h3>
+          <p>Background TCP probes show latency sparklines and color-coded reachability. Toggle at runtime.</p>
+        </div>
+      </div>
+    </section>
+
+    <!-- ── Bottom Bar ──────────────────────────────────────── -->
+    <footer class="bottombar">
+      <div class="bottombar__left">
+        <span>ssm</span> by CtrlUserKnown
+      </div>
+      <div class="bottombar__right">
+        <a href="about.html">About</a>
+        <a href="docs.html">Docs</a>
+        <a href="changelog.html">Changelog</a>
+        <a href="https://github.com/CtrlUserKnown/ssm" target="_blank" rel="noopener noreferrer">GitHub</a>
+      </div>
+    </footer>
+
+  </div>
+
   <script>
-    (function () {
-      var btn = document.getElementById('copy-btn');
-      var cmd = document.getElementById('install-cmd');
-      if (btn && cmd) {
-        btn.addEventListener('click', function () {
-          navigator.clipboard.writeText(cmd.textContent).then(function () {
-            btn.textContent = 'Copied!';
-            setTimeout(function () { btn.textContent = 'Copy'; }, 1500);
-          });
-        });
+  (function () {
+    'use strict';
+
+    /* ── Data ──────────────────────────────────────────────── */
+
+    var VERSION = 'v41045e8';
+
+    var sessions = [
+      { name: 'production',  host: 'prod.example.com',    user: 'deploy', port: '22',    tags: ['prod', 'web'],      status: 'green',  latency: 23,  sparkline: [3,5,4,6,3,5,7,4,3,5,6,4,3,5], target: 'docs.html' },
+      { name: 'staging',     host: 'staging.example.com',  user: 'deploy', port: '2222',  tags: ['staging'],          status: 'green',  latency: 45,  sparkline: [5,8,6,10,7,5,8,9,6,5,7,8,6,5], target: 'docs.html' },
+      { name: 'dev-box',     host: 'dev.internal.io',      user: 'dev',    port: '22',    tags: ['dev'],              status: 'yellow', latency: 156, sparkline: [8,12,15,10,18,20,12,8,15,20,18,12,10,8], target: 'about.html' },
+      { name: 'db-primary',  host: 'db.example.com',       user: 'dba',    port: '22',    tags: ['db', 'critical'],   status: 'green',  latency: 12,  sparkline: [2,3,2,4,2,3,2,3,4,2,3,2,3,2], target: 'changelog.html' },
+      { name: 'monitoring',  host: 'mon.internal.io',      user: 'ops',    port: '22',    tags: ['ops'],              status: 'red',    latency: null,sparkline: [0,0,0,0,0,0,0,0,0,0,0,0,0,0], target: null },
+      { name: 'personal-vps',host: 'my.vps.cloud',         user: 'root',   port: '22',    tags: ['personal'],         status: 'green',  latency: 89,  sparkline: [10,12,15,11,13,14,10,12,15,11,13,10,12,14], target: 'about.html' },
+      { name: 'ci-runner',   host: 'ci.internal.io',       user: 'runner', port: '22',    tags: ['ci'],               status: 'green',  latency: 8,   sparkline: [1,2,1,3,1,2,1,2,3,1,2,1,2,1], target: 'changelog.html' },
+      { name: 'bastion',     host: 'jump.example.com',     user: 'admin',  port: '22',    tags: ['infra', 'jump'],    status: 'green',  latency: 34,  sparkline: [4,5,6,4,5,4,5,6,4,5,4,5,6,4], target: 'docs.html' }
+    ];
+
+    var statusColors = { green: '#4ade80', yellow: '#facc15', red: '#f87171', gray: '#475569' };
+
+    /* ── State ─────────────────────────────────────────────── */
+
+    var selectedIdx = 0;
+    var searchMode = false;
+    var searchQuery = '';
+    var filtered = sessions.map(function (_, i) { return i; });
+    var modalOpen = false;
+    var connActive = false;
+    var flashTimer = null;
+    var keyBuffer = '';
+    var keyTimer = null;
+    var nextId = sessions.length;
+
+    /* ── DOM refs ──────────────────────────────────────────── */
+
+    var terminal = document.getElementById('terminal');
+    var listEl = document.getElementById('session-list');
+    var statusBar = document.getElementById('status-bar');
+    var statusText = document.getElementById('status-text');
+    var searchBar = document.getElementById('search-bar');
+    var searchInput = document.getElementById('search-input');
+    var footerBar = document.getElementById('footer-bar');
+    var connOverlay = document.getElementById('conn-overlay');
+    var connHeader = document.getElementById('conn-header');
+    var connOutput = document.getElementById('conn-output');
+    var modalBackdrop = document.getElementById('modal-backdrop');
+    var modalTitle = document.getElementById('modal-title');
+    var modalClose = document.getElementById('modal-close');
+    var modalCancel = document.getElementById('modal-cancel');
+    var modalSave = document.getElementById('modal-save');
+    var fieldName = document.getElementById('field-name');
+    var fieldHost = document.getElementById('field-host');
+    var fieldUser = document.getElementById('field-user');
+    var fieldPort = document.getElementById('field-port');
+    var fieldProxy = document.getElementById('field-proxy');
+    var fieldTags = document.getElementById('field-tags');
+
+    /* ── Helpers ───────────────────────────────────────────── */
+
+    function esc(s) {
+      return s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+    }
+
+    function clamp(v, lo, hi) { return Math.max(lo, Math.min(hi, v)); }
+
+    function truncate(s, n) {
+      return s.length <= n ? s : s.substring(0, n - 1) + '\u2026';
+    }
+
+    function truncateMid(s, n) {
+      if (s.length <= n) return s;
+      var h = Math.floor((n - 1) / 2);
+      return s.substring(0, h) + '\u2026' + s.substring(s.length - h);
+    }
+
+    function highlight(text, q) {
+      if (!q) return esc(text);
+      var e = esc(text);
+      var lo = e.toLowerCase();
+      var qi = lo.indexOf(q.toLowerCase());
+      if (qi === -1) return e;
+      return e.substring(0, qi) + '<span class="search-hl">' + e.substring(qi, qi + q.length) + '</span>' + e.substring(qi + q.length);
+    }
+
+    function pad(s, n) {
+      s = String(s);
+      while (s.length < n) s += ' ';
+      return s.substring(0, n);
+    }
+
+    /* ── Rendering ─────────────────────────────────────────── */
+
+    function buildSparkline(data, status) {
+      var color = statusColors[status] || statusColors.red;
+      var max = Math.max.apply(null, data.concat([1]));
+      var bars = '';
+      for (var i = 0; i < data.length; i++) {
+        var h = Math.max(1, Math.round((data[i] / max) * 12));
+        bars += '<span class="spark-bar" style="height:' + h + 'px;background:' + color + '"></span>';
       }
-    })();
+      return '<span class="sparkline">' + bars + '</span>';
+    }
+
+    function renderRow(s, idx) {
+      var sel = idx === selectedIdx;
+      var cursor = sel ? '\u25B6 ' : '  ';
+      var glyphColor = statusColors[s.status] || statusColors.red;
+      var host = s.user + '@' + s.host;
+      var pingStr = s.latency !== null ? pad(s.latency + 'ms', 5) : pad('-', 5);
+
+      var tagsHtml = '';
+      for (var t = 0; t < s.tags.length; t++) {
+        tagsHtml += '<span class="tag-badge">' + esc(s.tags[t]) + '</span>';
+      }
+
+      var row = document.createElement('div');
+      row.className = 'session-row' + (sel ? ' selected' : '');
+      row.dataset.idx = idx;
+      row.innerHTML =
+        '<span class="cell-cursor">' + cursor + '</span>' +
+        '<span class="cell-glyph" style="color:' + glyphColor + '">\u25CF</span>' +
+        '<span class="cell-name">' + highlight(truncate(s.name, 18), searchQuery) + '</span>' +
+        '<span class="cell-host">' + highlight(truncateMid(host, 24), searchQuery) + '</span>' +
+        '<span class="cell-port">' + esc(s.port) + '</span>' +
+        '<span class="cell-ping">' + pingStr + '</span>' +
+        '<span class="cell-spark">' + buildSparkline(s.sparkline, s.status) + '</span>' +
+        '<span class="cell-tags">' + tagsHtml + '</span>';
+      return row;
+    }
+
+    function renderList() {
+      listEl.innerHTML = '';
+      for (var i = 0; i < filtered.length; i++) {
+        listEl.appendChild(renderRow(sessions[filtered[i]], filtered[i]));
+      }
+      scrollSelected();
+    }
+
+    function scrollSelected() {
+      var row = listEl.querySelector('.session-row.selected');
+      if (row) row.scrollIntoView({ block: 'nearest' });
+    }
+
+    function updateSelection() {
+      var rows = listEl.querySelectorAll('.session-row');
+      for (var i = 0; i < rows.length; i++) {
+        rows[i].classList.toggle('selected', parseInt(rows[i].dataset.idx, 10) === selectedIdx);
+      }
+      scrollSelected();
+    }
+
+    function showFlash(msg) {
+      if (flashTimer) clearTimeout(flashTimer);
+      statusText.innerHTML = '<span class="flash-msg">' + esc(msg) + '</span>';
+      flashTimer = setTimeout(function () {
+        statusText.innerHTML = '';
+        flashTimer = null;
+      }, 2000);
+    }
+
+    function clearFlash() {
+      if (flashTimer) { clearTimeout(flashTimer); flashTimer = null; }
+      statusText.innerHTML = '';
+    }
+
+    /* ── Filtering ─────────────────────────────────────────── */
+
+    function applyFilter() {
+      if (!searchQuery) {
+        filtered = sessions.map(function (_, i) { return i; });
+      } else {
+        filtered = [];
+        for (var i = 0; i < sessions.length; i++) {
+          var s = sessions[i];
+          var hay = (s.name + ' ' + s.host + ' ' + s.user + ' ' + s.tags.join(' ')).toLowerCase();
+          if (hay.indexOf(searchQuery.toLowerCase()) !== -1) filtered.push(i);
+        }
+      }
+      if (filtered.indexOf(selectedIdx) === -1 && filtered.length > 0) {
+        selectedIdx = filtered[0];
+      }
+      renderList();
+    }
+
+    /* ── Navigation ────────────────────────────────────────── */
+
+    function moveSelection(delta) {
+      if (filtered.length === 0) return;
+      var pos = filtered.indexOf(selectedIdx);
+      if (pos === -1) pos = 0;
+      pos = clamp(pos + delta, 0, filtered.length - 1);
+      selectedIdx = filtered[pos];
+      updateSelection();
+    }
+
+    /* ── Search ────────────────────────────────────────────── */
+
+    function enterSearch() {
+      searchMode = true;
+      searchBar.classList.add('active');
+      searchInput.value = '';
+      searchInput.focus();
+    }
+
+    function exitSearch(apply) {
+      searchMode = false;
+      searchBar.classList.remove('active');
+      if (!apply) {
+        searchQuery = '';
+        applyFilter();
+      }
+      terminal.focus();
+    }
+
+    /* ── Connection Overlay ────────────────────────────────── */
+
+    function htmlToTerminal(html) {
+      var tmp = document.createElement('div');
+      tmp.innerHTML = html;
+      var lines = [];
+      function walk(node) {
+        if (node.nodeType === 3) {
+          var t = node.textContent.trim();
+          if (t) lines.push(t);
+          return;
+        }
+        if (node.nodeType !== 1) return;
+        var tag = node.tagName.toLowerCase();
+        if (tag === 'script' || tag === 'style' || tag === 'link' || tag === 'meta' || tag === 'noscript') return;
+        if (tag === 'br') { lines.push(''); return; }
+        if (/^(h[1-6])$/.test(tag)) {
+          lines.push('');
+          lines.push(node.textContent.trim().toUpperCase());
+          lines.push('\u2500'.repeat(Math.min(node.textContent.trim().length, 50)));
+          return;
+        }
+        if (tag === 'hr') { lines.push('\u2500'.repeat(50)); return; }
+        if (tag === 'p' || tag === 'div' || tag === 'li' || tag === 'tr') {
+          var inner = [];
+          for (var c = node.firstChild; c; c = c.nextSibling) {
+            if (c.nodeType === 3) { var t2 = c.textContent.trim(); if (t2) inner.push(t2); }
+            else if (c.nodeType === 1) {
+              var cl = c.tagName.toLowerCase();
+              if (cl === 'a') inner.push(c.textContent.trim() + ' [' + (c.getAttribute('href')||'') + ']');
+              else if (cl === 'code' || cl === 'kbd') inner.push('`' + c.textContent.trim() + '`');
+              else if (cl === 'strong' || cl === 'b') inner.push('**' + c.textContent.trim() + '**');
+              else { var t3 = c.textContent.trim(); if (t3) inner.push(t3); }
+            }
+          }
+          var joined = inner.join(' ').replace(/\s+/g, ' ').trim();
+          if (joined) lines.push(joined);
+          return;
+        }
+        for (var ch = node.firstChild; ch; ch = ch.nextSibling) walk(ch);
+      }
+      walk(tmp);
+      return lines;
+    }
+
+    function extractPageContent(doc) {
+      var content = doc.querySelector('.about-main, .docs-content, .changelog-content, main, .container');
+      if (!content) {
+        content = doc.querySelector('body');
+      }
+      var clone = content.cloneNode(true);
+      clone.querySelectorAll('nav, footer, .nav, .footer, script, style, link').forEach(function(el) { el.remove(); });
+      return clone.innerHTML;
+    }
+
+    function renderPageContent(lines) {
+      connOutput.innerHTML = '';
+      for (var i = 0; i < lines.length; i++) {
+        var el = document.createElement('div');
+        el.className = 'conn-line conn-line--page';
+        el.style.animationDelay = '0s';
+        el.textContent = lines[i];
+        connOutput.appendChild(el);
+      }
+      var backEl = document.createElement('div');
+      backEl.className = 'conn-line';
+      backEl.style.animationDelay = '0s';
+      backEl.style.marginTop = '0.75rem';
+      backEl.innerHTML = '<span class="conn-line--cmd">[q] close</span> <span class="conn-line--info">\u2014 press q or click to return to session list</span>';
+      connOutput.appendChild(backEl);
+      connOutput.scrollTop = 0;
+    }
+
+    function connectToSession(s) {
+      if (connActive) return;
+      connActive = true;
+      clearFlash();
+
+      var hostspec = s.user + '@' + s.host;
+      connHeader.textContent = 'Connecting to ' + s.name + ' (' + hostspec + ')';
+      connOutput.innerHTML = '';
+
+      var connLines = [
+        { text: '$ ssh -p ' + s.port + ' ' + hostspec, cls: 'conn-line--cmd' },
+        { text: 'Connecting to ' + s.host + ':' + s.port + '...', cls: 'conn-line--info' },
+        { text: 'Connection established.', cls: 'conn-line--ok' },
+        { text: 'Authenticating as ' + s.user + '...', cls: 'conn-line--info' },
+        { text: 'Authenticated. Welcome to ' + s.host + '.', cls: 'conn-line--ok' }
+      ];
+
+      for (var i = 0; i < connLines.length; i++) {
+        (function (line, delay) {
+          setTimeout(function () {
+            if (!connActive) return;
+            var el = document.createElement('div');
+            el.className = 'conn-line ' + (line.cls || '');
+            el.style.animationDelay = '0s';
+            el.textContent = line.text;
+            connOutput.appendChild(el);
+          }, delay);
+        })(connLines[i], 150 * (i + 1));
+      }
+
+      var connDelay = 150 * connLines.length + 400;
+
+      if (s.target) {
+        setTimeout(function () {
+          if (!connActive) return;
+          var loadEl = document.createElement('div');
+          loadEl.className = 'conn-line conn-line--info';
+          loadEl.style.animationDelay = '0s';
+          loadEl.textContent = 'Loading ' + s.target + '...';
+          connOutput.appendChild(loadEl);
+
+          fetch(s.target)
+            .then(function (r) { return r.text(); })
+            .then(function (html) {
+              if (!connActive) return;
+              var doc = new DOMParser().parseFromString(html, 'text/html');
+              var content = extractPageContent(doc);
+              var lines = htmlToTerminal(content);
+              renderPageContent(lines);
+              connHeader.textContent = s.name + ' \u2014 ' + hostspec + ' \u2014 ' + s.target;
+            })
+            .catch(function () {
+              if (!connActive) return;
+              connOutput.innerHTML = '';
+              var errEl = document.createElement('div');
+              errEl.className = 'conn-line conn-line--warn';
+              errEl.textContent = 'Connection to ' + s.host + ' failed: host unreachable';
+              connOutput.appendChild(errEl);
+              var hintEl = document.createElement('div');
+              hintEl.className = 'conn-line conn-line--info';
+              hintEl.textContent = 'Press q to return to session list';
+              connOutput.appendChild(hintEl);
+            });
+        }, connDelay);
+      } else {
+        setTimeout(function () {
+          if (!connActive) return;
+          var warnEl = document.createElement('div');
+          warnEl.className = 'conn-line conn-line--warn';
+          warnEl.style.animationDelay = '0s';
+          warnEl.textContent = 'Host ' + s.host + ' is unreachable (probe timeout)';
+          connOutput.appendChild(warnEl);
+          var hintEl = document.createElement('div');
+          hintEl.className = 'conn-line conn-line--info';
+          hintEl.style.animationDelay = '0s';
+          hintEl.textContent = 'Press q to return to session list';
+          connOutput.appendChild(hintEl);
+        }, connDelay);
+      }
+    }
+
+    function closeConnection() {
+      connActive = false;
+      connOverlay.classList.remove('active');
+      connOutput.innerHTML = '';
+      terminal.focus();
+    }
+
+    function openConnect() {
+      if (filtered.length === 0) return;
+      var s = sessions[selectedIdx];
+      connOverlay.classList.add('active');
+      connectToSession(s);
+    }
+
+    /* ── Add Modal ─────────────────────────────────────────── */
+
+    function openModal() {
+      modalOpen = true;
+      modalTitle.textContent = 'Add New Session';
+      fieldName.value = '';
+      fieldHost.value = '';
+      fieldUser.value = '';
+      fieldPort.value = '22';
+      fieldProxy.value = '';
+      fieldTags.value = '';
+      modalBackdrop.classList.add('active');
+      setTimeout(function () { fieldName.focus(); }, 50);
+    }
+
+    function closeModal() {
+      modalOpen = false;
+      modalBackdrop.classList.remove('active');
+      terminal.focus();
+    }
+
+    function saveSession() {
+      var name = fieldName.value.trim();
+      var host = fieldHost.value.trim();
+      if (!name || !host) {
+        showFlash('Name and Host are required');
+        return;
+      }
+      var user = fieldUser.value.trim() || 'root';
+      var port = fieldPort.value.trim() || '22';
+      var tags = fieldTags.value.split(',').map(function (t) { return t.trim(); }).filter(Boolean);
+
+      var s = {
+        name: name,
+        host: host,
+        user: user,
+        port: port,
+        tags: tags,
+        status: 'green',
+        latency: Math.floor(Math.random() * 80) + 5,
+        sparkline: []
+      };
+      for (var i = 0; i < 14; i++) s.sparkline.push(Math.floor(Math.random() * 10) + 1);
+
+      sessions.push(s);
+      filtered.push(sessions.length - 1);
+      selectedIdx = sessions.length - 1;
+      renderList();
+      closeModal();
+      showFlash('Added ' + name + ' (' + user + '@' + host + ')');
+    }
+
+    /* ── Keyboard ──────────────────────────────────────────── */
+
+    function handleKey(e) {
+      if (modalOpen) {
+        if (e.key === 'Escape') { e.preventDefault(); closeModal(); }
+        return;
+      }
+
+      if (connActive) {
+        if (e.key === 'q' || e.key === 'Escape') {
+          e.preventDefault();
+          closeConnection();
+        }
+        return;
+      }
+
+      if (searchMode) {
+        if (e.key === 'Escape') { e.preventDefault(); exitSearch(false); }
+        if (e.key === 'Enter') { e.preventDefault(); exitSearch(true); }
+        return;
+      }
+
+      if (e.key === '/') {
+        e.preventDefault();
+        enterSearch();
+        return;
+      }
+
+      if (e.key === 'j' || e.key === 'ArrowDown') {
+        e.preventDefault();
+        moveSelection(1);
+        return;
+      }
+
+      if (e.key === 'k' || e.key === 'ArrowUp') {
+        e.preventDefault();
+        moveSelection(-1);
+        return;
+      }
+
+      if (e.key === 'G') {
+        e.preventDefault();
+        if (filtered.length > 0) {
+          selectedIdx = filtered[filtered.length - 1];
+          updateSelection();
+        }
+        return;
+      }
+
+      if (e.key === 'Enter') {
+        e.preventDefault();
+        openConnect();
+        return;
+      }
+
+      if (e.key === 'a') {
+        e.preventDefault();
+        openModal();
+        return;
+      }
+
+      if (e.key === 'e') {
+        e.preventDefault();
+        if (filtered.length > 0) {
+          showFlash('Edit mode for ' + sessions[selectedIdx].name + ' (demo)');
+        }
+        return;
+      }
+
+      if (e.key === 'y') {
+        e.preventDefault();
+        if (filtered.length > 0) {
+          var s = sessions[selectedIdx];
+          showFlash('Copied ' + s.user + '@' + s.host);
+        }
+        return;
+      }
+
+      if (e.key === ' ') {
+        e.preventDefault();
+        showFlash('Menu opened (demo)');
+        return;
+      }
+
+      clearTimeout(keyTimer);
+      keyBuffer += e.key;
+      keyTimer = setTimeout(function () { keyBuffer = ''; }, 400);
+
+      if (keyBuffer === 'gg') {
+        e.preventDefault();
+        keyBuffer = '';
+        if (filtered.length > 0) {
+          selectedIdx = filtered[0];
+          updateSelection();
+        }
+      }
+    }
+
+    /* ── Mouse / Click Handlers ────────────────────────────── */
+
+    listEl.addEventListener('click', function (e) {
+      var row = e.target.closest('.session-row');
+      if (!row) return;
+      selectedIdx = parseInt(row.dataset.idx, 10);
+      updateSelection();
+    });
+
+    listEl.addEventListener('dblclick', function (e) {
+      var row = e.target.closest('.session-row');
+      if (!row) return;
+      selectedIdx = parseInt(row.dataset.idx, 10);
+      updateSelection();
+      openConnect();
+    });
+
+    footerBar.addEventListener('click', function (e) {
+      var hk = e.target.closest('.hotkey');
+      if (!hk) return;
+      var action = hk.dataset.action;
+      switch (action) {
+        case 'up': moveSelection(-1); break;
+        case 'down': moveSelection(1); break;
+        case 'connect': openConnect(); break;
+        case 'add': openModal(); break;
+        case 'edit':
+          if (filtered.length > 0) showFlash('Edit mode for ' + sessions[selectedIdx].name + ' (demo)');
+          break;
+        case 'search': enterSearch(); break;
+        case 'tags': showFlash('Tag filter (demo)'); break;
+        case 'menu': showFlash('Menu opened (demo)'); break;
+        case 'quit': showFlash('Quit (demo)'); break;
+      }
+    });
+
+    modalClose.addEventListener('click', closeModal);
+    modalCancel.addEventListener('click', closeModal);
+    modalSave.addEventListener('click', saveSession);
+
+    modalBackdrop.addEventListener('click', function (e) {
+      if (e.target === modalBackdrop) closeModal();
+    });
+
+    connOverlay.addEventListener('click', function (e) {
+      if (connActive) closeConnection();
+    });
+
+    searchInput.addEventListener('input', function () {
+      searchQuery = searchInput.value;
+      applyFilter();
+    });
+
+    /* ── Live Probe Simulation ─────────────────────────────── */
+
+    function probeTick() {
+      var i = Math.floor(Math.random() * sessions.length);
+      var s = sessions[i];
+      if (s.latency === null) {
+        if (Math.random() > 0.7) s.latency = Math.floor(Math.random() * 100) + 10;
+      } else {
+        s.latency = Math.max(1, s.latency + Math.floor(Math.random() * 20) - 10);
+        if (Math.random() > 0.95) s.latency = null;
+      }
+      s.status = s.latency === null ? 'red' : s.latency < 50 ? 'green' : s.latency < 200 ? 'yellow' : 'red';
+    }
+
+    function sparkTick() {
+      for (var i = 0; i < sessions.length; i++) {
+        var s = sessions[i];
+        s.sparkline.shift();
+        if (s.status !== 'red') {
+          var last = s.sparkline[s.sparkline.length - 1] || 1;
+          s.sparkline.push(Math.max(1, last + Math.floor(Math.random() * 5) - 2));
+        } else {
+          s.sparkline.push(0);
+        }
+      }
+    }
+
+    /* ── Init ──────────────────────────────────────────────── */
+
+    function init() {
+      var verTag = document.getElementById('version-tag');
+      if (verTag) verTag.textContent = VERSION;
+
+      var headerRight = document.querySelector('.tui-header__right');
+      if (headerRight) headerRight.textContent = ' ' + VERSION + ' ';
+
+      renderList();
+      terminal.setAttribute('tabindex', '0');
+      terminal.style.outline = 'none';
+      terminal.focus();
+
+      document.addEventListener('keydown', handleKey);
+
+      setInterval(function () {
+        probeTick();
+        sparkTick();
+        renderList();
+      }, 3000);
+    }
+
+    if (document.readyState === 'loading') {
+      document.addEventListener('DOMContentLoaded', init);
+    } else {
+      init();
+    }
+  })();
   </script>
 </body>
 </html>
