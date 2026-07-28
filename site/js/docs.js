@@ -1,16 +1,18 @@
 (function () {
-  var navHeight = 80;
+  var scrollEl = document.getElementById('docs-scroll');
   var sections = document.querySelectorAll('.docs-content section[id]');
   var links = document.querySelectorAll('.docs-sidebar a');
 
-  if (!sections.length || !links.length) return;
+  if (!scrollEl || !sections.length || !links.length) return;
 
   function onScroll() {
-    var scrollY = window.scrollY + navHeight + 20;
+    var containerTop = scrollEl.getBoundingClientRect().top;
+    var scrollPos = scrollEl.scrollTop + 20;
     var current = '';
 
     sections.forEach(function (section) {
-      if (section.offsetTop <= scrollY) {
+      var offset = section.getBoundingClientRect().top - containerTop + scrollEl.scrollTop;
+      if (offset <= scrollPos) {
         current = section.getAttribute('id');
       }
     });
@@ -23,6 +25,6 @@
     });
   }
 
-  window.addEventListener('scroll', onScroll, { passive: true });
+  scrollEl.addEventListener('scroll', onScroll, { passive: true });
   onScroll();
 })();

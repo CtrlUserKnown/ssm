@@ -14,7 +14,7 @@
   <meta property="og:image" content="https://ctrluserknown.github.io/ssm/img/svg/ssm_icon_color.svg">
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-  <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500;600;700&display=swap" rel="stylesheet">
+  <link href="https://fonts.googleapis.com/css2?family=Fira+Code:wght@400;500;600;700&display=swap" rel="stylesheet">
   <style>
     *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
 
@@ -34,10 +34,12 @@
       --text-muted: #64748b;
       --red: #f87171;
       --yellow: #facc15;
-      --mono: "JetBrains Mono", "Fira Code", "SF Mono", "Cascadia Code", ui-monospace, monospace;
+      --purple: #8b5cf6;
+      --purple-dim: rgba(139, 92, 246, 0.12);
+      --mono: "Fira Code", "JetBrains Mono", "SF Mono", "Cascadia Code", ui-monospace, monospace;
     }
 
-    html { font-size: 16px; scroll-behavior: smooth; }
+    html { font-size: 18px; scroll-behavior: smooth; }
 
     body {
       font-family: var(--mono);
@@ -351,6 +353,22 @@
       color: var(--text-dim);
       margin-right: 0.2rem;
     }
+
+    .navtag {
+      display: inline-block;
+      font-size: 0.58rem;
+      font-weight: 600;
+      padding: 0.1rem 0.45rem;
+      border-radius: 99px;
+      letter-spacing: 0.02em;
+    }
+
+    .navtag--home { color: var(--green); background: var(--green-dim); }
+    .navtag--docs { color: var(--cyan); background: var(--cyan-dim); }
+    .navtag--about { color: var(--yellow); background: rgba(250, 204, 21, 0.12); }
+    .navtag--changelog { color: var(--red); background: rgba(248, 113, 113, 0.12); }
+    .navtag--github { color: var(--purple); background: var(--purple-dim); }
+    .navtag--none { color: var(--text-muted); }
 
     .search-hl {
       background: var(--green-mid);
@@ -763,8 +781,6 @@
     @media (max-width: 900px) {
       .info-grid { grid-template-columns: repeat(2, 1fr); }
       .topbar__tagline { display: none; }
-      .col-tags { display: none; }
-      .cell-tags { display: none; }
     }
 
     /* ── Responsive · 640px ──────────────────────────────── */
@@ -846,7 +862,7 @@
         <span class="col-port">PORT</span>
         <span class="col-ping">PING</span>
         <span class="col-spark"></span>
-        <span class="col-tags">TAGS</span>
+        <span class="col-tags">OPENS</span>
       </div>
 
       <!-- Session List -->
@@ -971,16 +987,15 @@
     var VERSION = 'v41045e8';
 
     var sessions = [
-      { name: 'production',  host: 'prod.example.com',    user: 'deploy', port: '22',    tags: ['prod', 'web'],      status: 'green',  latency: 23,  sparkline: [3,5,4,6,3,5,7,4,3,5,6,4,3,5], target: 'docs.html' },
-      { name: 'staging',     host: 'staging.example.com',  user: 'deploy', port: '2222',  tags: ['staging'],          status: 'green',  latency: 45,  sparkline: [5,8,6,10,7,5,8,9,6,5,7,8,6,5], target: 'docs.html' },
-      { name: 'dev-box',     host: 'dev.internal.io',      user: 'dev',    port: '22',    tags: ['dev'],              status: 'yellow', latency: 156, sparkline: [8,12,15,10,18,20,12,8,15,20,18,12,10,8], target: 'about.html' },
-      { name: 'db-primary',  host: 'db.example.com',       user: 'dba',    port: '22',    tags: ['db', 'critical'],   status: 'green',  latency: 12,  sparkline: [2,3,2,4,2,3,2,3,4,2,3,2,3,2], target: 'changelog.html' },
-      { name: 'monitoring',  host: 'mon.internal.io',      user: 'ops',    port: '22',    tags: ['ops'],              status: 'red',    latency: null,sparkline: [0,0,0,0,0,0,0,0,0,0,0,0,0,0], target: null },
-      { name: 'personal-vps',host: 'my.vps.cloud',         user: 'root',   port: '22',    tags: ['personal'],         status: 'green',  latency: 89,  sparkline: [10,12,15,11,13,14,10,12,15,11,13,10,12,14], target: 'about.html' },
-      { name: 'ci-runner',   host: 'ci.internal.io',       user: 'runner', port: '22',    tags: ['ci'],               status: 'green',  latency: 8,   sparkline: [1,2,1,3,1,2,1,2,3,1,2,1,2,1], target: 'changelog.html' },
-      { name: 'bastion',     host: 'jump.example.com',     user: 'admin',  port: '22',    tags: ['infra', 'jump'],    status: 'green',  latency: 34,  sparkline: [4,5,6,4,5,4,5,6,4,5,4,5,6,4], target: 'docs.html' }
+      { name: 'readme',    host: 'readme.example.com',    user: 'you', port: '22',  tags: [], status: 'green', latency: 9,  sparkline: [2,3,2,4,2,3,4,2,3,2,4,3,2,3], navTag: 'home',      home: true },
+      { name: 'about',     host: 'about.example.com',     user: 'you', port: '22',  tags: [], status: 'green', latency: 14, sparkline: [3,4,3,5,3,4,5,3,4,3,5,4,3,4], navTag: 'about',     target: 'about.html' },
+      { name: 'docs',      host: 'docs.example.com',      user: 'you', port: '22',  tags: [], status: 'green', latency: 11, sparkline: [2,4,3,4,2,4,3,2,4,3,4,2,3,4], navTag: 'docs',      target: 'docs.html' },
+      { name: 'changelog', host: 'changelog.example.com', user: 'you', port: '22',  tags: [], status: 'green', latency: 16, sparkline: [3,3,4,3,5,3,4,3,5,3,4,3,5,3], navTag: 'changelog', target: 'changelog.html' },
+      { name: 'github',    host: 'github.com/CtrlUserKnown/ssm', user: 'git', port: '443', tags: [], status: 'green', latency: 21, sparkline: [4,3,5,4,3,5,4,3,5,4,3,5,4,3], navTag: 'github',    external: 'https://github.com/CtrlUserKnown/ssm' },
+      { name: 'monitoring',host: 'mon.internal.io',       user: 'ops', port: '22',  tags: [], status: 'red',   latency: null, sparkline: [0,0,0,0,0,0,0,0,0,0,0,0,0,0], navTag: null }
     ];
 
+    var NAV_LABELS = { home: 'home', docs: 'docs', about: 'about', changelog: 'changelog', github: 'github ↗' };
     var statusColors = { green: '#4ade80', yellow: '#facc15', red: '#f87171', gray: '#475569' };
 
     /* ── State ─────────────────────────────────────────────── */
@@ -1073,10 +1088,9 @@
       var host = s.user + '@' + s.host;
       var pingStr = s.latency !== null ? pad(s.latency + 'ms', 5) : pad('-', 5);
 
-      var tagsHtml = '';
-      for (var t = 0; t < s.tags.length; t++) {
-        tagsHtml += '<span class="tag-badge">' + esc(s.tags[t]) + '</span>';
-      }
+      var navHtml = s.navTag
+        ? '<span class="navtag navtag--' + s.navTag + '">' + esc(NAV_LABELS[s.navTag] || s.navTag) + '</span>'
+        : '<span class="navtag navtag--none">\u2014</span>';
 
       var row = document.createElement('div');
       row.className = 'session-row' + (sel ? ' selected' : '');
@@ -1089,7 +1103,7 @@
         '<span class="cell-port">' + esc(s.port) + '</span>' +
         '<span class="cell-ping">' + pingStr + '</span>' +
         '<span class="cell-spark">' + buildSparkline(s.sparkline, s.status) + '</span>' +
-        '<span class="cell-tags">' + tagsHtml + '</span>';
+        '<span class="cell-tags">' + navHtml + '</span>';
       return row;
     }
 
@@ -1178,76 +1192,18 @@
     }
 
     /* ── Connection Overlay ────────────────────────────────── */
+    /* Plays the ssh-style connect animation, then hands off to the
+       real page -- about.html / docs.html / changelog.html -- which
+       is styled with CSS to look like glow. No fetching, no
+       markdown conversion, nothing rendered at runtime. */
 
-    function htmlToTerminal(html) {
-      var tmp = document.createElement('div');
-      tmp.innerHTML = html;
-      var lines = [];
-      function walk(node) {
-        if (node.nodeType === 3) {
-          var t = node.textContent.trim();
-          if (t) lines.push(t);
-          return;
-        }
-        if (node.nodeType !== 1) return;
-        var tag = node.tagName.toLowerCase();
-        if (tag === 'script' || tag === 'style' || tag === 'link' || tag === 'meta' || tag === 'noscript') return;
-        if (tag === 'br') { lines.push(''); return; }
-        if (/^(h[1-6])$/.test(tag)) {
-          lines.push('');
-          lines.push(node.textContent.trim().toUpperCase());
-          lines.push('\u2500'.repeat(Math.min(node.textContent.trim().length, 50)));
-          return;
-        }
-        if (tag === 'hr') { lines.push('\u2500'.repeat(50)); return; }
-        if (tag === 'p' || tag === 'div' || tag === 'li' || tag === 'tr') {
-          var inner = [];
-          for (var c = node.firstChild; c; c = c.nextSibling) {
-            if (c.nodeType === 3) { var t2 = c.textContent.trim(); if (t2) inner.push(t2); }
-            else if (c.nodeType === 1) {
-              var cl = c.tagName.toLowerCase();
-              if (cl === 'a') inner.push(c.textContent.trim() + ' [' + (c.getAttribute('href')||'') + ']');
-              else if (cl === 'code' || cl === 'kbd') inner.push('`' + c.textContent.trim() + '`');
-              else if (cl === 'strong' || cl === 'b') inner.push('**' + c.textContent.trim() + '**');
-              else { var t3 = c.textContent.trim(); if (t3) inner.push(t3); }
-            }
-          }
-          var joined = inner.join(' ').replace(/\s+/g, ' ').trim();
-          if (joined) lines.push(joined);
-          return;
-        }
-        for (var ch = node.firstChild; ch; ch = ch.nextSibling) walk(ch);
-      }
-      walk(tmp);
-      return lines;
-    }
-
-    function extractPageContent(doc) {
-      var content = doc.querySelector('.about-main, .docs-content, .changelog-content, main, .container');
-      if (!content) {
-        content = doc.querySelector('body');
-      }
-      var clone = content.cloneNode(true);
-      clone.querySelectorAll('nav, footer, .nav, .footer, script, style, link').forEach(function(el) { el.remove(); });
-      return clone.innerHTML;
-    }
-
-    function renderPageContent(lines) {
-      connOutput.innerHTML = '';
-      for (var i = 0; i < lines.length; i++) {
-        var el = document.createElement('div');
-        el.className = 'conn-line conn-line--page';
-        el.style.animationDelay = '0s';
-        el.textContent = lines[i];
-        connOutput.appendChild(el);
-      }
-      var backEl = document.createElement('div');
-      backEl.className = 'conn-line';
-      backEl.style.animationDelay = '0s';
-      backEl.style.marginTop = '0.75rem';
-      backEl.innerHTML = '<span class="conn-line--cmd">[q] close</span> <span class="conn-line--info">\u2014 press q or click to return to session list</span>';
-      connOutput.appendChild(backEl);
-      connOutput.scrollTop = 0;
+    function appendConnLine(text, cls) {
+      var el = document.createElement('div');
+      el.className = 'conn-line ' + (cls || '');
+      el.style.animationDelay = '0s';
+      el.textContent = text;
+      connOutput.appendChild(el);
+      return el;
     }
 
     function connectToSession(s) {
@@ -1271,62 +1227,43 @@
         (function (line, delay) {
           setTimeout(function () {
             if (!connActive) return;
-            var el = document.createElement('div');
-            el.className = 'conn-line ' + (line.cls || '');
-            el.style.animationDelay = '0s';
-            el.textContent = line.text;
-            connOutput.appendChild(el);
+            appendConnLine(line.text, line.cls);
           }, delay);
         })(connLines[i], 150 * (i + 1));
       }
 
       var connDelay = 150 * connLines.length + 400;
 
+      if (s.external) {
+        setTimeout(function () {
+          if (!connActive) return;
+          appendConnLine('Opening ' + s.external + ' in a new tab...', 'conn-line--info');
+          window.open(s.external, '_blank', 'noopener');
+          setTimeout(function () { if (connActive) closeConnection(); }, 500);
+        }, connDelay);
+        return;
+      }
+
+      if (s.home) {
+        setTimeout(function () {
+          if (!connActive) return;
+          appendConnLine('You are already home.', 'conn-line--ok');
+          setTimeout(function () { if (connActive) closeConnection(); }, 600);
+        }, connDelay);
+        return;
+      }
+
       if (s.target) {
         setTimeout(function () {
           if (!connActive) return;
-          var loadEl = document.createElement('div');
-          loadEl.className = 'conn-line conn-line--info';
-          loadEl.style.animationDelay = '0s';
-          loadEl.textContent = 'Loading ' + s.target + '...';
-          connOutput.appendChild(loadEl);
-
-          fetch(s.target)
-            .then(function (r) { return r.text(); })
-            .then(function (html) {
-              if (!connActive) return;
-              var doc = new DOMParser().parseFromString(html, 'text/html');
-              var content = extractPageContent(doc);
-              var lines = htmlToTerminal(content);
-              renderPageContent(lines);
-              connHeader.textContent = s.name + ' \u2014 ' + hostspec + ' \u2014 ' + s.target;
-            })
-            .catch(function () {
-              if (!connActive) return;
-              connOutput.innerHTML = '';
-              var errEl = document.createElement('div');
-              errEl.className = 'conn-line conn-line--warn';
-              errEl.textContent = 'Connection to ' + s.host + ' failed: host unreachable';
-              connOutput.appendChild(errEl);
-              var hintEl = document.createElement('div');
-              hintEl.className = 'conn-line conn-line--info';
-              hintEl.textContent = 'Press q to return to session list';
-              connOutput.appendChild(hintEl);
-            });
+          appendConnLine('Opening ' + s.target + '...', 'conn-line--info');
+          setTimeout(function () { window.location.href = s.target; }, 350);
         }, connDelay);
       } else {
         setTimeout(function () {
           if (!connActive) return;
-          var warnEl = document.createElement('div');
-          warnEl.className = 'conn-line conn-line--warn';
-          warnEl.style.animationDelay = '0s';
-          warnEl.textContent = 'Host ' + s.host + ' is unreachable (probe timeout)';
-          connOutput.appendChild(warnEl);
-          var hintEl = document.createElement('div');
-          hintEl.className = 'conn-line conn-line--info';
-          hintEl.style.animationDelay = '0s';
-          hintEl.textContent = 'Press q to return to session list';
-          connOutput.appendChild(hintEl);
+          appendConnLine('Host ' + s.host + ' is unreachable (probe timeout)', 'conn-line--warn');
+          appendConnLine('Press q to return to session list', 'conn-line--info');
         }, connDelay);
       }
     }
