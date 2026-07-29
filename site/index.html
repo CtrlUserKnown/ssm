@@ -47,6 +47,7 @@
       color: var(--text);
       line-height: 1.5;
       min-height: 100vh;
+      min-height: 100dvh;
       -webkit-font-smoothing: antialiased;
     }
 
@@ -58,7 +59,12 @@
 
     /* ── Page Layout ──────────────────────────────────────── */
 
-    .page { display: flex; flex-direction: column; min-height: 100vh; }
+    .page {
+      display: flex;
+      flex-direction: column;
+      min-height: 100vh;
+      min-height: 100dvh;
+    }
 
     /* ── Top Bar ──────────────────────────────────────────── */
 
@@ -168,12 +174,12 @@
     .terminal {
       display: flex;
       flex-direction: column;
+      flex: 1;
       margin: 0.75rem 1.5rem;
       border: 1px solid var(--border-dim);
       border-radius: 8px;
       overflow: hidden;
       position: relative;
-      height: min(520px, calc(100vh - 280px));
       min-height: 380px;
     }
 
@@ -244,6 +250,8 @@
       position: relative;
       z-index: 1;
       scroll-behavior: smooth;
+      scrollbar-width: thin;
+      scrollbar-color: var(--border) transparent;
     }
 
     .tui-body::-webkit-scrollbar { width: 4px; }
@@ -363,7 +371,7 @@
       letter-spacing: 0.02em;
     }
 
-    .navtag--home { color: var(--green); background: var(--green-dim); }
+    .navtag--install { color: var(--cyan); background: var(--cyan-dim); }
     .navtag--docs { color: var(--cyan); background: var(--cyan-dim); }
     .navtag--about { color: var(--yellow); background: rgba(250, 204, 21, 0.12); }
     .navtag--changelog { color: var(--red); background: rgba(248, 113, 113, 0.12); }
@@ -416,6 +424,7 @@
       overflow-x: auto;
       white-space: nowrap;
       user-select: none;
+      scrollbar-width: none;
     }
 
     .tui-footer::-webkit-scrollbar { display: none; }
@@ -448,6 +457,13 @@
     .hotkey__sep {
       color: var(--border);
       margin: 0 0.15rem;
+    }
+
+    .hotkey--label { cursor: default; }
+
+    .hotkey__doc {
+      color: var(--purple);
+      font-weight: 700;
     }
 
     /* ── Search Mode ──────────────────────────────────────── */
@@ -484,73 +500,313 @@
       font-size: 0.55rem;
     }
 
-    /* ── Connection Overlay ───────────────────────────────── */
+    /* ── Doc Pane (About / Docs / Changelog content) ─────────
+       Hand-written HTML styled to *look* like rendered markdown --
+       no markdown parser, no .md files. Reuses the same palette as
+       the rest of the terminal shell so it reads as one continuous
+       app, not a separate site. */
 
-    .conn-overlay {
-      position: absolute;
-      inset: 0;
-      background: var(--bg);
-      z-index: 20;
+    .doc-pane {
       display: none;
       flex-direction: column;
-      padding: 1rem;
-      font-size: 0.7rem;
-      overflow: hidden;
-    }
-
-    .conn-overlay.active { display: flex; }
-
-    .conn-overlay__header {
-      color: var(--text-muted);
-      margin-bottom: 0.75rem;
-      padding-bottom: 0.5rem;
-      border-bottom: 1px solid var(--border-dim);
-      flex-shrink: 0;
-    }
-
-    #conn-output {
       flex: 1;
+      min-height: 0;
+      overflow: hidden;
+      position: relative;
+      z-index: 1;
+    }
+
+    .doc-pane.active { display: flex; }
+
+    .doc-back {
+      display: none;
+      align-items: center;
+      gap: 0.35rem;
+      flex-shrink: 0;
+      width: 100%;
+      padding: 0.55rem 0.9rem;
+      font-size: 0.7rem;
+      font-weight: 600;
+      color: var(--text);
+      background: var(--bg-elevated);
+      border: none;
+      border-bottom: 1px solid var(--border-dim);
+      text-align: left;
+    }
+
+    .doc-back:active { background: var(--bg-surface); }
+
+    .doc-body {
+      flex: 1;
+      min-height: 0;
       overflow-y: auto;
       overflow-x: hidden;
-    }
-
-    #conn-output::-webkit-scrollbar { width: 4px; }
-    #conn-output::-webkit-scrollbar-track { background: transparent; }
-    #conn-output::-webkit-scrollbar-thumb { background: var(--border); border-radius: 2px; }
-
-    .conn-line {
+      padding: 1rem 1.25rem 1.5rem;
+      font-size: 0.75rem;
+      line-height: 1.65;
       color: var(--text-dim);
-      margin-bottom: 0.15rem;
-      opacity: 0;
-      animation: conn-line-in 0.12s ease forwards;
+      scrollbar-width: thin;
+      scrollbar-color: var(--border) transparent;
     }
 
-    .conn-line--cmd { color: var(--green); }
-    .conn-line--info { color: var(--text-muted); }
-    .conn-line--ok { color: var(--green); }
-    .conn-line--warn { color: var(--yellow); }
-    .conn-line--page {
-      color: var(--text-dim);
-      font-size: 0.65rem;
-      line-height: 1.55;
-      white-space: pre-wrap;
-      word-break: break-word;
+    .doc-body::-webkit-scrollbar { width: 4px; }
+    .doc-body::-webkit-scrollbar-track { background: transparent; }
+    .doc-body::-webkit-scrollbar-thumb { background: var(--border); border-radius: 2px; }
+
+    .doc-layout {
+      display: flex;
+      align-items: flex-start;
+      gap: 1.5rem;
     }
 
-    .conn-prompt {
-      margin-top: 0.5rem;
-      color: var(--green);
-    }
+    .doc-main { flex: 1; min-width: 0; }
 
-    .conn-cursor {
+    /* ── Headings & body text ─────────────────────────────── */
+
+    .doc-h1 {
       display: inline-block;
-      width: 7px;
-      height: 14px;
-      background: var(--green);
-      animation: blink 1s step-end infinite;
-      vertical-align: text-bottom;
-      margin-left: 2px;
+      background: var(--purple);
+      color: #fff;
+      font-weight: 700;
+      font-size: 1rem;
+      padding: 0.25rem 0.75rem;
+      border-radius: 4px;
+      margin-bottom: 0.4rem;
     }
+
+    .doc-lede {
+      color: var(--text-muted);
+      font-style: italic;
+      font-size: 0.8rem;
+      margin-bottom: 1.25rem;
+    }
+
+    .doc-h2 {
+      display: flex;
+      align-items: baseline;
+      gap: 0.35rem;
+      color: var(--cyan);
+      font-weight: 700;
+      font-size: 0.9rem;
+      margin: 1.75rem 0 0.75rem;
+    }
+
+    .doc-h2::before { content: "##"; opacity: 0.55; }
+
+    .doc-h3 {
+      display: flex;
+      align-items: baseline;
+      gap: 0.35rem;
+      color: var(--cyan);
+      font-weight: 600;
+      font-size: 0.8rem;
+      margin: 1.25rem 0 0.6rem;
+    }
+
+    .doc-h3::before { content: "###"; opacity: 0.55; }
+
+    .doc-p { margin-bottom: 0.85rem; }
+
+    .doc-p strong, .doc-list strong { color: var(--text); font-weight: 600; }
+
+    .doc-list {
+      list-style: disc;
+      padding-left: 1.25rem;
+      margin-bottom: 1rem;
+    }
+
+    .doc-list li { margin-bottom: 0.4rem; }
+
+    ol.doc-list { list-style: decimal; }
+
+    .doc-link { color: var(--green); text-decoration: underline; text-decoration-color: var(--border); }
+    .doc-link:hover { text-decoration-color: var(--green); }
+
+    /* ── Code ──────────────────────────────────────────────── */
+
+    .doc-code {
+      font-family: var(--mono);
+      background: var(--bg-elevated);
+      color: var(--red);
+      padding: 0.1em 0.4em;
+      border-radius: 3px;
+      font-size: 0.92em;
+    }
+
+    .doc-codeblock {
+      background: var(--bg-elevated);
+      border: 1px solid var(--border-dim);
+      border-radius: 6px;
+      padding: 0.75rem 1rem;
+      margin-bottom: 1rem;
+      overflow-x: auto;
+    }
+
+    .doc-codeblock pre { margin: 0; }
+
+    .doc-codeblock code {
+      font-family: var(--mono);
+      color: var(--text-dim);
+      font-size: 0.75rem;
+      line-height: 1.6;
+      white-space: pre;
+    }
+
+    /* ── Tables ────────────────────────────────────────────── */
+
+    .doc-table-wrap {
+      overflow-x: auto;
+      margin-bottom: 1.25rem;
+      border: 1px solid var(--border-dim);
+      border-radius: 6px;
+    }
+
+    .doc-table { width: 100%; border-collapse: collapse; font-size: 0.72rem; }
+
+    .doc-table th {
+      background: var(--bg-elevated);
+      color: var(--cyan);
+      text-align: left;
+      font-weight: 700;
+      padding: 0.45rem 0.65rem;
+      text-transform: uppercase;
+      letter-spacing: 0.03em;
+      font-size: 0.65rem;
+    }
+
+    .doc-table td {
+      padding: 0.45rem 0.65rem;
+      border-top: 1px solid var(--border-dim);
+    }
+
+    /* ── Callouts ──────────────────────────────────────────── */
+
+    .doc-callout {
+      border-left: 3px solid var(--cyan);
+      background: var(--bg-elevated);
+      border-radius: 0 4px 4px 0;
+      padding: 0.6rem 0.85rem;
+      margin-bottom: 1.1rem;
+      font-size: 0.72rem;
+    }
+
+    .doc-callout strong { color: var(--text); }
+    .doc-callout--info { border-color: var(--cyan); }
+    .doc-callout--tip { border-color: var(--green); }
+    .doc-callout--warn { border-color: var(--yellow); }
+
+    /* ── Inline colored labels ─────────────────────────────── */
+
+    .doc-label {
+      display: inline-block;
+      font-size: 0.62rem;
+      font-weight: 700;
+      text-transform: uppercase;
+      letter-spacing: 0.03em;
+      padding: 0.12rem 0.5rem;
+      border-radius: 99px;
+    }
+
+    .doc-label--green  { color: var(--green);  background: var(--green-dim); }
+    .doc-label--cyan   { color: var(--cyan);   background: var(--cyan-dim); }
+    .doc-label--yellow { color: var(--yellow); background: rgba(250, 204, 21, 0.12); }
+    .doc-label--red    { color: var(--red);    background: rgba(248, 113, 113, 0.12); }
+    .doc-label--purple { color: var(--purple); background: var(--purple-dim); }
+    .doc-label--gray   { color: var(--text-muted); background: var(--bg-elevated); }
+
+    /* ── Docs sidebar ──────────────────────────────────────── */
+
+    .doc-sidebar {
+      flex-shrink: 0;
+      width: 165px;
+      position: sticky;
+      top: 0;
+      background: var(--bg-surface);
+      border: 1px solid var(--border-dim);
+      border-radius: 6px;
+      padding: 0.85rem 0.75rem;
+    }
+
+    .doc-sidebar h4 {
+      font-size: 0.6rem;
+      text-transform: uppercase;
+      letter-spacing: 0.05em;
+      color: var(--text-muted);
+      margin: 1rem 0 0.35rem;
+    }
+
+    .doc-sidebar h4:first-child { margin-top: 0; }
+
+    .doc-sidebar-link {
+      display: block;
+      font-size: 0.68rem;
+      color: var(--text-dim);
+      padding: 0.22rem 0 0.22rem 0.55rem;
+      border-left: 2px solid transparent;
+    }
+
+    .doc-sidebar-link:hover { color: var(--text); }
+
+    .doc-sidebar-link.active {
+      color: var(--cyan);
+      border-left-color: var(--cyan);
+    }
+
+    /* ── About aside ───────────────────────────────────────── */
+
+    .doc-aside {
+      flex-shrink: 0;
+      width: 220px;
+      position: sticky;
+      top: 0;
+      display: flex;
+      flex-direction: column;
+      gap: 0.85rem;
+    }
+
+    .doc-aside-card {
+      background: var(--bg-surface);
+      border: 1px solid var(--border-dim);
+      border-radius: 6px;
+      padding: 0.85rem;
+    }
+
+    .doc-aside-card h4 {
+      font-size: 0.6rem;
+      text-transform: uppercase;
+      letter-spacing: 0.05em;
+      color: var(--text-muted);
+      margin-bottom: 0.55rem;
+    }
+
+    .doc-aside-card p { font-size: 0.7rem; margin-bottom: 0.25rem; }
+
+    .doc-aside-version {
+      font-family: var(--mono);
+      font-size: 0.85rem;
+      color: var(--text);
+    }
+
+    .doc-aside-links { display: flex; flex-direction: column; gap: 0.45rem; }
+    .doc-aside-links a { font-size: 0.7rem; }
+
+    .doc-aside-tags { display: flex; flex-wrap: wrap; gap: 0.35rem; margin-top: 0.15rem; }
+
+    /* ── Changelog ─────────────────────────────────────────── */
+
+    .doc-changelog-version {
+      display: flex;
+      align-items: baseline;
+      gap: 0.65rem;
+      margin-bottom: 0.75rem;
+    }
+
+    .doc-changelog-version .doc-h2 { margin: 0; }
+
+    .doc-changelog-date { color: var(--text-muted); font-size: 0.7rem; }
+
+    .doc-changelog-section { margin-bottom: 1.25rem; }
+    .doc-changelog-section .doc-h3 { margin-bottom: 0.5rem; }
 
     /* ── Add Modal ────────────────────────────────────────── */
 
@@ -751,19 +1007,9 @@
       50% { opacity: 0.4; }
     }
 
-    @keyframes blink {
-      0%, 100% { opacity: 1; }
-      50% { opacity: 0; }
-    }
-
     @keyframes flash-in {
       from { opacity: 0; transform: translateY(3px); }
       to { opacity: 1; transform: translateY(0); }
-    }
-
-    @keyframes conn-line-in {
-      from { opacity: 0; }
-      to { opacity: 1; }
     }
 
     @keyframes fade-in {
@@ -790,6 +1036,7 @@
       .info-section { margin: 0.5rem 0.75rem; }
       .bottombar { padding: 0.5rem 0.75rem; }
       .topbar { padding: 0.5rem 0.75rem; }
+      .search-bar__input, .form-input { font-size: 16px; }
       .col-ping { display: none; }
       .cell-ping { display: none; }
       .col-spark { display: none; }
@@ -798,6 +1045,10 @@
       .cell-name { width: 100px; }
       .topbar__nav { display: none; }
       .info-grid { grid-template-columns: 1fr; }
+      .doc-body { padding: 0.85rem 1rem 1.25rem; }
+      .doc-layout { flex-direction: column; gap: 1rem; }
+      .doc-sidebar, .doc-aside { width: 100%; position: static; }
+      .doc-back { display: flex; }
     }
 
     /* ── Responsive · 480px ──────────────────────────────── */
@@ -833,9 +1084,10 @@
         <span class="topbar__version" id="version-tag">v1.0.0</span>
         <span class="topbar__dot" title="Live demo"></span>
         <nav class="topbar__nav">
-          <a href="about.html">About</a>
-          <a href="docs.html">Docs</a>
-          <a href="changelog.html">Changelog</a>
+          <a href="#install" data-doc="install">Install</a>
+          <a href="#about" data-doc="about">About</a>
+          <a href="#docs" data-doc="docs">Docs</a>
+          <a href="#changelog" data-doc="changelog">Changelog</a>
           <a class="topbar__github" href="https://github.com/CtrlUserKnown/ssm" target="_blank" rel="noopener noreferrer">
             <svg viewBox="0 0 16 16"><path d="M8 0C3.58 0 0 3.58 0 8c0 3.54 2.29 6.53 5.47 7.59.4.07.55-.17.55-.38 0-.19-.01-.82-.01-1.49-2.01.37-2.53-.49-2.69-.94-.09-.23-.48-.94-.82-1.13-.28-.15-.68-.52-.01-.53.63-.01 1.08.58 1.23.82.72 1.21 1.87.87 2.33.66.07-.52.28-.87.51-1.07-1.78-.2-3.64-.89-3.64-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82.64-.18 1.32-.27 2-.27.68 0 1.36.09 2 .27 1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48 0 1.07-.01 1.93-.01 2.2 0 .21.15.46.55.38A8.013 8.013 0 0016 8c0-4.42-3.58-8-8-8z"></path></svg>
             GitHub
@@ -854,7 +1106,7 @@
       </div>
 
       <!-- Column Headers -->
-      <div class="tui-cols">
+      <div class="tui-cols" id="tui-cols">
         <span class="col-cursor"></span>
         <span class="col-glyph"></span>
         <span class="col-name">NAME</span>
@@ -881,30 +1133,14 @@
         <span class="search-bar__hint">enter apply &middot; esc cancel</span>
       </div>
 
-      <!-- Footer Hotkey Bar -->
-      <div class="tui-footer" id="footer-bar">
-        <span class="hotkey" data-action="up"><span class="hotkey__key">j</span><span class="hotkey__sep">/</span><span class="hotkey__key">k</span> <span class="hotkey__label">move</span></span>
-        <span class="hotkey__sep">|</span>
-        <span class="hotkey" data-action="connect"><span class="hotkey__key">enter</span> <span class="hotkey__label">connect</span></span>
-        <span class="hotkey__sep">|</span>
-        <span class="hotkey" data-action="add"><span class="hotkey__key">a</span> <span class="hotkey__label">add</span></span>
-        <span class="hotkey__sep">|</span>
-        <span class="hotkey" data-action="edit"><span class="hotkey__key">e</span> <span class="hotkey__label">edit</span></span>
-        <span class="hotkey__sep">|</span>
-        <span class="hotkey" data-action="search"><span class="hotkey__key">/</span> <span class="hotkey__label">search</span></span>
-        <span class="hotkey__sep">|</span>
-        <span class="hotkey" data-action="tags"><span class="hotkey__key">T</span> <span class="hotkey__label">tags</span></span>
-        <span class="hotkey__sep">|</span>
-        <span class="hotkey" data-action="menu"><span class="hotkey__key">space</span> <span class="hotkey__label">menu</span></span>
-        <span class="hotkey__sep">|</span>
-        <span class="hotkey" data-action="quit"><span class="hotkey__key">q</span> <span class="hotkey__label">quit</span></span>
+      <!-- Doc Pane (About / Docs / Changelog content, swapped in via JS state) -->
+      <div class="doc-pane" id="doc-pane">
+        <button class="doc-back" id="doc-back" type="button">&larr; Back</button>
+        <div class="doc-body" id="doc-body"></div>
       </div>
 
-      <!-- Connection Overlay -->
-      <div class="conn-overlay" id="conn-overlay">
-        <div class="conn-overlay__header" id="conn-header"></div>
-        <div id="conn-output"></div>
-      </div>
+      <!-- Footer Hotkey Bar -->
+      <div class="tui-footer" id="footer-bar"></div>
 
       <!-- Add/Edit Modal -->
       <div class="modal-backdrop" id="modal-backdrop">
@@ -969,15 +1205,17 @@
         <span>ssm</span> by CtrlUserKnown
       </div>
       <div class="bottombar__right">
-        <a href="about.html">About</a>
-        <a href="docs.html">Docs</a>
-        <a href="changelog.html">Changelog</a>
+        <a href="#install" data-doc="install">Install</a>
+        <a href="#about" data-doc="about">About</a>
+        <a href="#docs" data-doc="docs">Docs</a>
+        <a href="#changelog" data-doc="changelog">Changelog</a>
         <a href="https://github.com/CtrlUserKnown/ssm" target="_blank" rel="noopener noreferrer">GitHub</a>
       </div>
     </footer>
 
   </div>
 
+  <script src="js/pages.js"></script>
   <script>
   (function () {
     'use strict';
@@ -987,15 +1225,15 @@
     var VERSION = 'v41045e8';
 
     var sessions = [
-      { name: 'readme',    host: 'readme.example.com',    user: 'you', port: '22',  tags: [], status: 'green', latency: 9,  sparkline: [2,3,2,4,2,3,4,2,3,2,4,3,2,3], navTag: 'home',      home: true },
-      { name: 'about',     host: 'about.example.com',     user: 'you', port: '22',  tags: [], status: 'green', latency: 14, sparkline: [3,4,3,5,3,4,5,3,4,3,5,4,3,4], navTag: 'about',     target: 'about.html' },
-      { name: 'docs',      host: 'docs.example.com',      user: 'you', port: '22',  tags: [], status: 'green', latency: 11, sparkline: [2,4,3,4,2,4,3,2,4,3,4,2,3,4], navTag: 'docs',      target: 'docs.html' },
-      { name: 'changelog', host: 'changelog.example.com', user: 'you', port: '22',  tags: [], status: 'green', latency: 16, sparkline: [3,3,4,3,5,3,4,3,5,3,4,3,5,3], navTag: 'changelog', target: 'changelog.html' },
+      { name: 'install',   host: 'install.example.com',   user: 'you', port: '22',  tags: [], status: 'green', latency: 12, sparkline: [3,3,4,2,4,3,4,3,4,2,3,4,3,4], navTag: 'install',   target: 'install' },
+      { name: 'about',     host: 'about.example.com',     user: 'you', port: '22',  tags: [], status: 'green', latency: 14, sparkline: [3,4,3,5,3,4,5,3,4,3,5,4,3,4], navTag: 'about',     target: 'about' },
+      { name: 'docs',      host: 'docs.example.com',      user: 'you', port: '22',  tags: [], status: 'green', latency: 11, sparkline: [2,4,3,4,2,4,3,2,4,3,4,2,3,4], navTag: 'docs',      target: 'docs' },
+      { name: 'changelog', host: 'changelog.example.com', user: 'you', port: '22',  tags: [], status: 'green', latency: 16, sparkline: [3,3,4,3,5,3,4,3,5,3,4,3,5,3], navTag: 'changelog', target: 'changelog' },
       { name: 'github',    host: 'github.com/CtrlUserKnown/ssm', user: 'git', port: '443', tags: [], status: 'green', latency: 21, sparkline: [4,3,5,4,3,5,4,3,5,4,3,5,4,3], navTag: 'github',    external: 'https://github.com/CtrlUserKnown/ssm' },
       { name: 'monitoring',host: 'mon.internal.io',       user: 'ops', port: '22',  tags: [], status: 'red',   latency: null, sparkline: [0,0,0,0,0,0,0,0,0,0,0,0,0,0], navTag: null }
     ];
 
-    var NAV_LABELS = { home: 'home', docs: 'docs', about: 'about', changelog: 'changelog', github: 'github ↗' };
+    var NAV_LABELS = { install: 'install', docs: 'docs', about: 'about', changelog: 'changelog', github: 'github ↗' };
     var statusColors = { green: '#4ade80', yellow: '#facc15', red: '#f87171', gray: '#475569' };
 
     /* ── State ─────────────────────────────────────────────── */
@@ -1005,24 +1243,27 @@
     var searchQuery = '';
     var filtered = sessions.map(function (_, i) { return i; });
     var modalOpen = false;
-    var connActive = false;
+    var docOpen = false;
+    var activeDoc = null;
     var flashTimer = null;
     var keyBuffer = '';
     var keyTimer = null;
     var nextId = sessions.length;
+    var isTouch = !!(window.matchMedia && window.matchMedia('(pointer: coarse)').matches);
 
     /* ── DOM refs ──────────────────────────────────────────── */
 
     var terminal = document.getElementById('terminal');
+    var tuiCols = document.getElementById('tui-cols');
     var listEl = document.getElementById('session-list');
     var statusBar = document.getElementById('status-bar');
     var statusText = document.getElementById('status-text');
     var searchBar = document.getElementById('search-bar');
     var searchInput = document.getElementById('search-input');
     var footerBar = document.getElementById('footer-bar');
-    var connOverlay = document.getElementById('conn-overlay');
-    var connHeader = document.getElementById('conn-header');
-    var connOutput = document.getElementById('conn-output');
+    var docPane = document.getElementById('doc-pane');
+    var docBack = document.getElementById('doc-back');
+    var docBody = document.getElementById('doc-body');
     var modalBackdrop = document.getElementById('modal-backdrop');
     var modalTitle = document.getElementById('modal-title');
     var modalClose = document.getElementById('modal-close');
@@ -1191,95 +1432,174 @@
       terminal.focus();
     }
 
-    /* ── Connection Overlay ────────────────────────────────── */
-    /* Plays the ssh-style connect animation, then hands off to the
-       real page -- about.html / docs.html / changelog.html -- which
-       is styled with CSS to look like glow. No fetching, no
-       markdown conversion, nothing rendered at runtime. */
+    /* ── Doc Pane (About / Docs / Changelog) ──────────────────
+       Single-page-app content swap: the topbar/bottombar links and
+       the session table both funnel through openDoc/closeDoc, which
+       only ever toggle what's shown inside the terminal -- the
+       header line and footer hotkey bar never move. Content itself
+       lives in site/js/pages.js as hand-written HTML (window.SsmPages),
+       not markdown, not fetched. */
 
-    function appendConnLine(text, cls) {
-      var el = document.createElement('div');
-      el.className = 'conn-line ' + (cls || '');
-      el.style.animationDelay = '0s';
-      el.textContent = text;
-      connOutput.appendChild(el);
-      return el;
+    var LIST_HOTKEYS_HTML =
+      '<span class="hotkey" data-action="up"><span class="hotkey__key">j</span><span class="hotkey__sep">/</span><span class="hotkey__key">k</span> <span class="hotkey__label">move</span></span>' +
+      '<span class="hotkey__sep">|</span>' +
+      '<span class="hotkey" data-action="connect"><span class="hotkey__key">enter</span> <span class="hotkey__label">connect</span></span>' +
+      '<span class="hotkey__sep">|</span>' +
+      '<span class="hotkey" data-action="add"><span class="hotkey__key">a</span> <span class="hotkey__label">add</span></span>' +
+      '<span class="hotkey__sep">|</span>' +
+      '<span class="hotkey" data-action="edit"><span class="hotkey__key">e</span> <span class="hotkey__label">edit</span></span>' +
+      '<span class="hotkey__sep">|</span>' +
+      '<span class="hotkey" data-action="search"><span class="hotkey__key">/</span> <span class="hotkey__label">search</span></span>' +
+      '<span class="hotkey__sep">|</span>' +
+      '<span class="hotkey" data-action="tags"><span class="hotkey__key">T</span> <span class="hotkey__label">tags</span></span>' +
+      '<span class="hotkey__sep">|</span>' +
+      '<span class="hotkey" data-action="menu"><span class="hotkey__key">space</span> <span class="hotkey__label">menu</span></span>' +
+      '<span class="hotkey__sep">|</span>' +
+      '<span class="hotkey" data-action="quit"><span class="hotkey__key">q</span> <span class="hotkey__label">quit</span></span>';
+
+    function docHotkeysHtml() {
+      var label = activeDoc ? (activeDoc.charAt(0).toUpperCase() + activeDoc.slice(1)) : '';
+      return (
+        '<span class="hotkey hotkey--label"><span class="hotkey__doc">' + esc(label) + '</span></span>' +
+        '<span class="hotkey__sep">|</span>' +
+        '<span class="hotkey" data-action="scroll-up"><span class="hotkey__key">j</span><span class="hotkey__sep">/</span><span class="hotkey__key">k</span> <span class="hotkey__label">scroll</span></span>' +
+        '<span class="hotkey__sep">|</span>' +
+        '<span class="hotkey" data-action="scroll-top"><span class="hotkey__key">g</span><span class="hotkey__sep">/</span><span class="hotkey__key">G</span> <span class="hotkey__label">top/bottom</span></span>' +
+        '<span class="hotkey__sep">|</span>' +
+        '<span class="hotkey" data-action="back"><span class="hotkey__key">esc</span> <span class="hotkey__label">back</span></span>'
+      );
     }
 
-    function connectToSession(s) {
-      if (connActive) return;
-      connActive = true;
+    function renderListHotkeys() { footerBar.innerHTML = LIST_HOTKEYS_HTML; }
+    function renderDocHotkeys() { footerBar.innerHTML = docHotkeysHtml(); }
+
+    function showDocPane() {
+      tuiCols.style.display = 'none';
+      listEl.style.display = 'none';
+      statusBar.style.display = 'none';
+      if (searchMode) exitSearch(false);
+      searchBar.classList.remove('active');
+      docPane.classList.add('active');
+    }
+
+    function openDoc(key) {
+      if (!SsmPages[key]) return;
+      docOpen = true;
+      activeDoc = key;
       clearFlash();
 
-      var hostspec = s.user + '@' + s.host;
-      connHeader.textContent = 'Connecting to ' + s.name + ' (' + hostspec + ')';
-      connOutput.innerHTML = '';
+      docBody.innerHTML = SsmPages[key];
+      docBody.scrollTop = 0;
+      showDocPane();
+      renderDocHotkeys();
 
-      var connLines = [
-        { text: '$ ssh -p ' + s.port + ' ' + hostspec, cls: 'conn-line--cmd' },
-        { text: 'Connecting to ' + s.host + ':' + s.port + '...', cls: 'conn-line--info' },
-        { text: 'Connection established.', cls: 'conn-line--ok' },
-        { text: 'Authenticating as ' + s.user + '...', cls: 'conn-line--info' },
-        { text: 'Authenticated. Welcome to ' + s.host + '.', cls: 'conn-line--ok' }
-      ];
+      if (location.hash.slice(1) !== key) location.hash = key;
+      if (key === 'docs') initDocsScrollSpy();
+    }
 
-      for (var i = 0; i < connLines.length; i++) {
-        (function (line, delay) {
-          setTimeout(function () {
-            if (!connActive) return;
-            appendConnLine(line.text, line.cls);
-          }, delay);
-        })(connLines[i], 150 * (i + 1));
+    /* A session added by hand through the Add modal isn't a real
+       target -- but rather than just flashing "unreachable" like a
+       dead probe, pretend the connection succeeded and drop the
+       user into a tiny, friendly MOTD. Not a real page, so no hash
+       is pushed for it. */
+
+    var WELCOME_MESSAGES = [
+      'Nothing running here yet — just a quiet terminal, waiting for whatever you build next.',
+      'No services, no cron jobs, no 3am pages. Just you and a blinking cursor.',
+      "This machine doesn't exist, but the coffee's still hot. Take a breath.",
+      'Uptime: however long you’ve been dreaming this one up. Welcome aboard.'
+    ];
+
+    function openWelcome(s) {
+      docOpen = true;
+      activeDoc = s.name;
+      clearFlash();
+
+      var host = s.user + '@' + s.host;
+      var msg = WELCOME_MESSAGES[Math.floor(Math.random() * WELCOME_MESSAGES.length)];
+      docBody.innerHTML =
+        '<div class="doc-main doc-main--solo">' +
+          '<h1 class="doc-h1">Connected</h1>' +
+          '<p class="doc-lede">' + esc(host) + '</p>' +
+          '<p class="doc-p">Last login: ' + esc(new Date().toDateString()) + ' from ~</p>' +
+          '<p class="doc-p">' + esc(msg) + '</p>' +
+        '</div>';
+      docBody.scrollTop = 0;
+      showDocPane();
+      renderDocHotkeys();
+    }
+
+    function closeDoc() {
+      if (!docOpen) return;
+      docOpen = false;
+      activeDoc = null;
+
+      docPane.classList.remove('active');
+      tuiCols.style.display = '';
+      listEl.style.display = '';
+      statusBar.style.display = '';
+
+      renderListHotkeys();
+
+      if (location.hash) {
+        history.pushState('', document.title, location.pathname + location.search);
       }
+      terminal.focus();
+    }
 
-      var connDelay = 150 * connLines.length + 400;
-
-      if (s.external) {
-        setTimeout(function () {
-          if (!connActive) return;
-          appendConnLine('Opening ' + s.external + ' in a new tab...', 'conn-line--info');
-          window.open(s.external, '_blank', 'noopener');
-          setTimeout(function () { if (connActive) closeConnection(); }, 500);
-        }, connDelay);
-        return;
-      }
-
-      if (s.home) {
-        setTimeout(function () {
-          if (!connActive) return;
-          appendConnLine('You are already home.', 'conn-line--ok');
-          setTimeout(function () { if (connActive) closeConnection(); }, 600);
-        }, connDelay);
-        return;
-      }
-
-      if (s.target) {
-        setTimeout(function () {
-          if (!connActive) return;
-          appendConnLine('Opening ' + s.target + '...', 'conn-line--info');
-          setTimeout(function () { window.location.href = s.target; }, 350);
-        }, connDelay);
-      } else {
-        setTimeout(function () {
-          if (!connActive) return;
-          appendConnLine('Host ' + s.host + ' is unreachable (probe timeout)', 'conn-line--warn');
-          appendConnLine('Press q to return to session list', 'conn-line--info');
-        }, connDelay);
+    function syncFromHash() {
+      var key = location.hash.slice(1);
+      if (key && SsmPages[key]) {
+        if (activeDoc !== key) openDoc(key);
+      } else if (docOpen) {
+        closeDoc();
       }
     }
 
-    function closeConnection() {
-      connActive = false;
-      connOverlay.classList.remove('active');
-      connOutput.innerHTML = '';
-      terminal.focus();
+    function initDocsScrollSpy() {
+      var links = docBody.querySelectorAll('.doc-sidebar-link');
+      var sections = docBody.querySelectorAll('.doc-section[id]');
+      if (!links.length || !sections.length) return;
+
+      function onScroll() {
+        if (activeDoc !== 'docs') return;
+        var pos = docBody.scrollTop + 24;
+        var current = '';
+        for (var i = 0; i < sections.length; i++) {
+          if (sections[i].offsetTop <= pos) current = sections[i].id;
+        }
+        for (var j = 0; j < links.length; j++) {
+          links[j].classList.toggle('active', links[j].dataset.jump === current);
+        }
+      }
+
+      docBody.removeEventListener('scroll', docBody._spyHandler || function () {});
+      docBody._spyHandler = onScroll;
+      docBody.addEventListener('scroll', onScroll, { passive: true });
+      onScroll();
     }
 
     function openConnect() {
       if (filtered.length === 0) return;
       var s = sessions[selectedIdx];
-      connOverlay.classList.add('active');
-      connectToSession(s);
+
+      if (s.external) {
+        showFlash('Opening ' + s.external + ' in a new tab...');
+        window.open(s.external, '_blank', 'noopener');
+        return;
+      }
+
+      if (s.target) {
+        location.hash = s.target;
+        return;
+      }
+
+      if (s.custom) {
+        openWelcome(s);
+        return;
+      }
+
+      showFlash('Host ' + s.host + ' is unreachable (probe timeout)');
     }
 
     /* ── Add Modal ─────────────────────────────────────────── */
@@ -1322,7 +1642,8 @@
         tags: tags,
         status: 'green',
         latency: Math.floor(Math.random() * 80) + 5,
-        sparkline: []
+        sparkline: [],
+        custom: true
       };
       for (var i = 0; i < 14; i++) s.sparkline.push(Math.floor(Math.random() * 10) + 1);
 
@@ -1342,10 +1663,28 @@
         return;
       }
 
-      if (connActive) {
+      if (docOpen) {
         if (e.key === 'q' || e.key === 'Escape') {
           e.preventDefault();
-          closeConnection();
+          closeDoc();
+        } else if (e.key === 'j' || e.key === 'ArrowDown') {
+          e.preventDefault();
+          docBody.scrollTop += 60;
+        } else if (e.key === 'k' || e.key === 'ArrowUp') {
+          e.preventDefault();
+          docBody.scrollTop -= 60;
+        } else if (e.key === 'G') {
+          e.preventDefault();
+          docBody.scrollTop = docBody.scrollHeight;
+        } else if (e.key === 'g') {
+          clearTimeout(keyTimer);
+          keyBuffer += e.key;
+          keyTimer = setTimeout(function () { keyBuffer = ''; }, 400);
+          if (keyBuffer === 'gg') {
+            e.preventDefault();
+            keyBuffer = '';
+            docBody.scrollTop = 0;
+          }
         }
         return;
       }
@@ -1439,6 +1778,11 @@
       if (!row) return;
       selectedIdx = parseInt(row.dataset.idx, 10);
       updateSelection();
+      /* On touch there's no keyboard to press Enter with and no
+         reliable double-tap, so a single tap both selects and
+         opens -- same tap-a-row-to-open-it pattern as any mobile
+         list. Mouse users keep click-to-select / dblclick-to-open. */
+      if (isTouch) openConnect();
     });
 
     listEl.addEventListener('dblclick', function (e) {
@@ -1465,20 +1809,39 @@
         case 'tags': showFlash('Tag filter (demo)'); break;
         case 'menu': showFlash('Menu opened (demo)'); break;
         case 'quit': showFlash('Quit (demo)'); break;
+        case 'back': closeDoc(); break;
+        case 'scroll-up': docBody.scrollTop -= 100; break;
+        case 'scroll-top': docBody.scrollTop = 0; break;
       }
     });
 
     modalClose.addEventListener('click', closeModal);
     modalCancel.addEventListener('click', closeModal);
     modalSave.addEventListener('click', saveSession);
+    docBack.addEventListener('click', closeDoc);
 
     modalBackdrop.addEventListener('click', function (e) {
       if (e.target === modalBackdrop) closeModal();
     });
 
-    connOverlay.addEventListener('click', function (e) {
-      if (connActive) closeConnection();
+    document.addEventListener('click', function (e) {
+      var jump = e.target.closest('[data-jump]');
+      if (jump) {
+        e.preventDefault();
+        var section = docBody.querySelector('#' + jump.dataset.jump);
+        if (section) section.scrollIntoView({ block: 'start', behavior: 'smooth' });
+        return;
+      }
+      var docLink = e.target.closest('a[data-doc]');
+      if (docLink) {
+        e.preventDefault();
+        var key = docLink.dataset.doc;
+        if (activeDoc === key) return;
+        location.hash = key;
+      }
     });
+
+    window.addEventListener('hashchange', syncFromHash);
 
     searchInput.addEventListener('input', function () {
       searchQuery = searchInput.value;
@@ -1522,6 +1885,8 @@
       if (headerRight) headerRight.textContent = ' ' + VERSION + ' ';
 
       renderList();
+      renderListHotkeys();
+      syncFromHash();
       terminal.setAttribute('tabindex', '0');
       terminal.style.outline = 'none';
       terminal.focus();
