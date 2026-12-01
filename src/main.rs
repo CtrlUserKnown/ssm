@@ -1,7 +1,7 @@
 use std::io;
 
 use anyhow::Context;
-use clap::Parser;
+use clap::{Parser, Subcommand};
 use crossterm::{
     execute,
     terminal::{disable_raw_mode, enable_raw_mode, EnterAlternateScreen, LeaveAlternateScreen},
@@ -10,7 +10,9 @@ use ratatui::{backend::CrosstermBackend, Terminal};
 
 use std::path::PathBuf;
 
-use ssm::connect::{cli_import, cli_list, connect_direct};
+use ssm::connect::{
+    cli_add_ssh_keys, cli_import, cli_list, connect_direct, ensure_control_socket_dir,
+};
 use ssm::storage::keychain_available;
 use ssm::tui::run_ssm;
 
@@ -26,6 +28,24 @@ struct Cli {
     /// Import hosts from an ssh_config file (defaults to ~/.ssh/config)
     #[arg(long, value_name = "PATH", num_args = 0..=1, default_missing_value = "")]
     import: Option<String>,
+    /// Add a session
+    #[command(subcommand)]
+    add: Option<Add>,
+}
+
+#[derive(Subcommand)]
+enum Add {
+    /// Add a session that authenticates with a private key file (e.g. `.pem`).
+    /// Supply the path to the `.pem` file; ssh reads it directly — no
+    /// conversion needed.
+    SshKeys {
+        /// Target: user@host[:port]
+        #[arg(value_name = "USER@HOST")]
+        spec: String,
+        /// Path to the private key file (.pem)
+        #[arg(short = 'k', long = "key", value_name = "PATH")]
+        key: PathBuf,
+    },
 }
 
 fn main() -> anyhow::Result<()> {
@@ -37,6 +57,13 @@ fn main() -> anyhow::Result<()> {
     }
 
     let cli = Cli::parse();
+
+    // A subcommand takes priority over top-level flags.
+    if let Some(add) = cli.add {
+        match add {
+            Add::SshKeys { spec, key } => return cli_add_ssh_keys(&spec, key),
+        }
+    }
 
     if let Some(spec) = cli.connect {
         return connect_direct(&spec);
@@ -68,6 +95,13 @@ fn run_tui() -> anyhow::Result<()> {
 
     let cfg = ssm::config::load();
     ssm::tui_core::theme::set_theme(&cfg.theme);
+
+    // Initialize SSH control master socket directory if multiplexing is enabled.
+    if cfg.ssh_control_master {
+        if let Err(e) = ensure_control_socket_dir(&cfg.ssh_control_path) {
+            eprintln!("warning: could not set up ssh control socket dir: {e}");
+        }
+    }
 
     let prev_hook = std::panic::take_hook();
     std::panic::set_hook(Box::new(move |info| {

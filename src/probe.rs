@@ -146,12 +146,16 @@ fn probe_loop(
 ) {
     loop {
         let snapshot = targets.lock().map(|t| t.clone()).unwrap_or_default();
-        for (host, port) in &snapshot {
-            let latency = probe_one(host, *port, timeout);
-            // A send error means the main thread (and receiver) is gone — exit.
-            if tx.send((host.clone(), *port, latency)).is_err() {
-                return;
-            }
+        let mut handles = Vec::with_capacity(snapshot.len());
+        for (host, port) in snapshot {
+            let tx = tx.clone();
+            handles.push(thread::spawn(move || {
+                let latency = probe_one(&host, port, timeout);
+                let _ = tx.send((host, port, latency));
+            }));
+        }
+        for handle in handles {
+            let _ = handle.join();
         }
         thread::sleep(interval);
     }
