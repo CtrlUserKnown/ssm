@@ -1,7 +1,7 @@
 name: build
 
 # Produces the Linux release binaries and attaches them to a GitHub Release. Run
-# it manually (workflow_dispatch) or by pushing a version tag like `v0.1.0`.
+# it manually (workflow_dispatch) or by pushing a version tag like `v1.5.0`.
 #
 # macOS is deliberately NOT built here. Without an Apple Developer account we
 # can't notarize in CI, and the stable self-signed identity that keeps biometric

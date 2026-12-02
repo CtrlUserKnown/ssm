@@ -1,5 +1,17 @@
 # Changelog
 
+## [1.5.0] - 2026-12-02
+
+### Added
+
+- SSH private-key file support, including `.pem` identities
+- Signed self-updates and an installation script for GitHub Release binaries
+
+### Changed
+
+- Improved SSH setup, session handling, probing, and release version reporting
+- Updated the project metadata and site to version 1.5.0
+
 ## [1.0.0] - 2026-07-20
 
 ### Added

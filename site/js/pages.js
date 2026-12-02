@@ -100,7 +100,7 @@ update_frequency = 1440  # minutes between update checks (1440 = daily)</code></
         </div>
         <div class="doc-aside-card">
           <h4>Current version</h4>
-          <p class="doc-aside-version">v1.0.0</p>
+          <p class="doc-aside-version">v1.5.0</p>
         </div>
         <div class="doc-aside-card">
           <h4>Requirements</h4>
@@ -344,6 +344,26 @@ biometric_unlock = false # require a biometric check before revealing a password
     <div class="doc-main doc-main--solo">
       <h1 class="doc-h1">Changelog</h1>
       <p class="doc-lede">Release history for ssm.</p>
+
+      <div class="doc-changelog-entry">
+        <div class="doc-changelog-version">
+          <h2 class="doc-h2">1.5.0</h2>
+          <span class="doc-changelog-date">2026-12-02</span>
+        </div>
+        <div class="doc-changelog-section">
+          <h3 class="doc-h3"><span class="doc-label doc-label--green">Added</span></h3>
+          <ul class="doc-list">
+            <li>SSH private-key file support, including <span class="doc-code">.pem</span> identities</li>
+            <li>Signed self-updates and an installation script for GitHub Release binaries</li>
+          </ul>
+        </div>
+        <div class="doc-changelog-section">
+          <h3 class="doc-h3"><span class="doc-label doc-label--cyan">Changed</span></h3>
+          <ul class="doc-list">
+            <li>Improved SSH setup, session handling, probing, and release version reporting</li>
+          </ul>
+        </div>
+      </div>
 
       <div class="doc-changelog-entry">
         <div class="doc-changelog-version">

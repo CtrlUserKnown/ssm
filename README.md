@@ -18,6 +18,13 @@ A standalone SSH session manager with a terminal user interface (TUI), built in 
 
 ## Installation
 
+### Homebrew
+
+```sh
+brew tap CtrlUserKnown/ssm https://github.com/CtrlUserKnown/ssm
+brew install ssm
+```
+
 ### From Source
 
 ```bash
@@ -225,18 +232,23 @@ working lives only in the maintainer's keychain — so the macOS arches are buil
 on a Mac and uploaded to the same Release.
 
 ```sh
-# 1. bump Cargo.toml version + CHANGELOG, commit, tag, push.
+# 1. update Cargo.toml version + CHANGELOG, package-check, commit, tag, push.
+cargo package --locked
 git commit -am "chore(release): vX.Y.Z"
 git tag -a vX.Y.Z -m "ssm vX.Y.Z"
 git push origin main --follow-tags     # → CI builds & attaches the Linux tarballs
 
 # 2. on your Mac, build/sign/upload both darwin arches to the same Release.
 scripts/release-macos.sh vX.Y.Z        # x86_64 + aarch64, signed with ssm-codesign
+
+# 3. publish the same version to crates.io (requires a crates.io token).
+cargo publish --locked
 ```
 
-The two steps are order-independent — whichever runs second just adds its assets
-to the Release. One Apple Silicon Mac produces both macOS arches
-(`rustup target add x86_64-apple-darwin`; Xcode ships both SDKs). Requires the
+The GitHub Actions and local macOS build steps are order-independent — whichever
+runs second just adds its assets to the Release. One Apple Silicon Mac produces
+both macOS arches (`rustup target add x86_64-apple-darwin`; Xcode ships both
+SDKs). Requires the
 `gh` CLI (authenticated), `minisign`, the `ssm-codesign` identity from
 `scripts/sign-macos.sh`, and the Minisign environment variables described above.
 
@@ -247,4 +259,4 @@ anyway). Only a `.tar.gz` downloaded through a *browser* would be Gatekeeper-gat
 
 ## License
 
-No license file is currently included in this repository.
+This project is licensed under the BSD 3-Clause License. See [LICENSE](LICENSE).

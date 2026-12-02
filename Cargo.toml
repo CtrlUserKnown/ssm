@@ -1,8 +1,15 @@
 [package]
 name = "ssm"
-version = "1.0.0"
+version = "1.5.0"
 edition = "2021"
 description = "SSH session manager"
+license = "BSD-3-Clause"
+repository = "https://github.com/CtrlUserKnown/ssm"
+homepage = "https://ctrluserknown.github.io/ssm/"
+readme = "README.md"
+keywords = ["ssh", "terminal", "tui", "session-manager"]
+categories = ["command-line-utilities"]
+include = ["src/**", "build.rs", "Cargo.toml", "README.md", "CHANGELOG", "LICENSE", "BUILD_MACOS.md"]
 
 [[bin]]
 name = "ssm"

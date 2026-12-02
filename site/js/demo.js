@@ -4,7 +4,7 @@
   var container = document.getElementById('ssm-tui-demo');
   if (!container) return;
 
-  var VERSION = '1.0.0';
+  var VERSION = '1.5.0';
 
   var sessions = [
     { name: 'production', host: 'prod.example.com', user: 'deploy', port: '22', tags: ['prod', 'web'], status: 'green', latency: 23, sparkline: [3,5,4,6,3,5,7,4,3,5,6,4,3,5] },
