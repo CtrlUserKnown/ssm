@@ -10,6 +10,7 @@ A standalone SSH session manager with a terminal user interface (TUI), built in 
 - **SSH Config Import** — Pull hosts straight from your existing `~/.ssh/config`
 - **Tags & Group Views** — Label sessions and filter the list down to a tag
 - **Jump Hosts** — Per-session `ProxyJump` support (`ssh -J`)
+- **Hosts File Aliases** — Add a selected session's IP and name to `/etc/hosts` with administrator authorization
 - **Live Reachability** — Background TCP probes show per-host latency, color-coded status, and a latency sparkline
 - **Rich TUI** — Vim-style navigation (`j`/`k`, `gg`/`G`, `Ctrl-d`/`Ctrl-u`), search, and a which-key menu system
 - **7 Built-in Themes** — auto, noir-cat, knew-pines (Rose Pine), catppuccin, gruvbox, nord, tokyo-night
@@ -94,7 +95,7 @@ ssm --import /path/to/ssh_config
 | `s` | Open settings menu (herdr, probe, biometric, theme) |
 | `u` | Reload sessions from disk |
 | `U` | Check for / apply ssm updates |
-| `Space` | Open which-key menu (delete, yank, tag filter, import, settings) |
+| `Space` | Open which-key menu (includes hosts-file alias actions) |
 | `?` | Toggle help screen |
 | `q` | Quit |
 
@@ -104,7 +105,7 @@ Configuration files are created automatically at:
 
 | File | Purpose |
 |---|---|
-| `~/.config/ssm/config.toml` | Preferences (theme, herdr, probe, biometric toggles) |
+| `~/.config/ssm/config.toml` | Preferences (theme, herdr, probe, biometric, update channel) |
 | `~/.config/ssm/sessions.json` | Saved sessions |
 
 Override the config directory with the `DOTS_SSM_DIR` environment variable.
@@ -118,14 +119,21 @@ probe = true             # background reachability probing + latency in the list
 biometric_unlock = false # require a biometric check before revealing a password
 update_check = true      # periodically check GitHub Releases for a newer ssm
 update_frequency = 1440  # minutes between update checks (1440 = daily)
+update_channel = "stable" # "stable" or opt-in "beta"
 ```
 
 ### Updating
 
-ssm is a standalone binary, so it updates itself: on launch it checks the GitHub
-Releases API (throttled by `update_frequency`) and shows `▲ update available` in
-the list when a newer version exists. Press `U` to open the update view, then `a`
-to download and swap the binary in place. Restart ssm to run the new version.
+ssm is a standalone binary, so it can update itself. It checks GitHub Releases on
+launch, throttled by `update_frequency` (1440 minutes by default). When a newer
+release is found, a non-blocking notice offers `U` to review it; press `a` on the
+update screen to download, verify, and replace the binary. Press `Esc` to dismiss
+the notice. Restart ssm to run the new version. Check failures appear in the
+update screen and can be retried with `r`.
+
+The default `update_channel = "stable"` ignores prereleases. Set it to `"beta"`
+to include published prereleases such as `v1.1-beta.1`. Beta checks also offer
+newer stable versions. Channel checks have separate throttling stamps.
 
 Installs managed by a package manager (e.g. Homebrew) skip self-update and tell
 you to update through that manager instead. For a first install:
@@ -152,6 +160,13 @@ list down to it. `Esc` clears the filter.
 **Jump hosts** — Each session has an optional `ProxyJump` field. When set, ssm
 passes it to ssh as `-J <jump>` (e.g. `bastion` or `user@bastion:2222`). Imported
 `~/.ssh/config` hosts carry their `ProxyJump` directive across automatically.
+
+**Hosts file aliases** — Select a session whose Host is an IPv4 or IPv6 address,
+then press `Space` → `h` to add or update a system hosts-file alias using the
+session name. Press `Space` → `H` to remove the SSM-managed entry. SSM marks its
+own line and preserves other hosts-file entries; an existing unmanaged alias is
+left untouched and reported as a conflict. The action leaves the TUI and uses
+`sudo` to request administrator authorization.
 
 **Reachability** — When `probe` is on, ssm runs a background TCP connect to each
 host's port every few seconds and shows a status dot, the round-trip latency, and
@@ -219,23 +234,29 @@ Cycle through themes live from the TUI via `Space` → Settings → Theme. Avail
 ## Releasing
 
 Releases are split: **GitHub Actions builds the Linux binaries; macOS is built
-and signed locally.** There's no Apple Developer account, so CI can't notarize,
-and the stable self-signed identity that keeps [biometric unlock](#biometric-unlock-optional)
-working lives only in the maintainer's keychain — so the macOS arches are built
-on a Mac and uploaded to the same Release.
+and signed locally.** There's no Apple Developer account, and the stable
+self-signed identity that keeps [biometric unlock](#biometric-unlock-optional)
+working lives only in the maintainer's keychain. CI creates a draft release;
+the local script uploads macOS assets and publishes it only after all four
+platform archives, checksums, and signatures are present.
 
 ```sh
-# 1. bump Cargo.toml version + CHANGELOG, commit, tag, push.
-git commit -am "chore(release): vX.Y.Z"
-git tag -a vX.Y.Z -m "ssm vX.Y.Z"
-git push origin main --follow-tags     # → CI builds & attaches the Linux tarballs
+# 1. Map the public version X.Y to Cargo's required X.Y.0 version, and add a
+#    matching CHANGELOG heading. Beta tags look like vX.Y-beta.N.
+#    CI validates the mapping before building Linux assets and a draft release.
+git commit -am "chore(release): vX.Y"
+git tag -a vX.Y -m "ssm vX.Y"
+git push origin main --follow-tags
 
 # 2. on your Mac, build/sign/upload both darwin arches to the same Release.
-scripts/release-macos.sh vX.Y.Z        # x86_64 + aarch64, signed with ssm-codesign
+scripts/release-macos.sh vX.Y          # signs, uploads, verifies assets, then publishes
 ```
 
-The two steps are order-independent — whichever runs second just adds its assets
-to the Release. One Apple Silicon Mac produces both macOS arches
+Cargo metadata keeps a patch component because Cargo requires it; public tags,
+`ssm --version`, and update notices use only `major.minor` (plus a beta suffix
+for prereleases).
+
+Run the macOS step after Linux CI has uploaded its assets. One Apple Silicon Mac produces both macOS arches
 (`rustup target add x86_64-apple-darwin`; Xcode ships both SDKs). Requires the
 `gh` CLI (authenticated), `minisign`, the `ssm-codesign` identity from
 `scripts/sign-macos.sh`, and the Minisign environment variables described above.

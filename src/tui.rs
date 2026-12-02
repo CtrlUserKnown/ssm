@@ -41,6 +41,7 @@ enum SsmScreen {
     Form,
     Search,
     Help,
+    About,
     ConfirmDelete,
     TagPick,
     Update,
@@ -80,6 +81,14 @@ impl WhichKey {
         match self {
             WhichKey::Actions => vec![
                 MenuRow {
+                    key: "h",
+                    desc: "add/update hosts entry".to_string(),
+                },
+                MenuRow {
+                    key: "H",
+                    desc: "remove hosts entry".to_string(),
+                },
+                MenuRow {
                     key: "d",
                     desc: "delete".to_string(),
                 },
@@ -98,6 +107,10 @@ impl WhichKey {
                 MenuRow {
                     key: "s",
                     desc: "settings \u{203a}".to_string(),
+                },
+                MenuRow {
+                    key: "v",
+                    desc: "about ssm / version".to_string(),
                 },
                 MenuRow {
                     key: "?",
@@ -143,6 +156,12 @@ impl WhichKey {
 enum FormMode {
     Add,
     Edit,
+}
+
+#[derive(Debug, Clone)]
+enum HostsRequest {
+    Add { address: String, alias: String },
+    Remove { alias: String },
 }
 
 const FIELD_LABELS: &[&str] = &[
@@ -312,6 +331,7 @@ pub struct SsmApp {
     last_mtime: f64,
     should_quit: bool,
     connect_target: Option<Session>,
+    hosts_request: Option<HostsRequest>,
     /// Opt-in: require biometric verification before revealing a password.
     biometric: bool,
     // ── reachability probing ──
@@ -325,10 +345,13 @@ pub struct SsmApp {
     update_check: bool,
     /// Minutes between update checks.
     update_frequency: u64,
+    update_channel: config::UpdateChannel,
     /// How ssm was installed — gates whether self-replace is allowed.
     install_source: InstallSource,
     /// A newer release, once the background check finds one.
     update_info: Option<UpdateInfo>,
+    update_error: Option<String>,
+    update_prompt_visible: bool,
     /// Pending background check result; drained each frame.
     update_check_rx: Option<Receiver<anyhow::Result<Option<UpdateInfo>>>>,
     /// Pending apply result while a download is in flight.
@@ -369,14 +392,18 @@ impl SsmApp {
             last_mtime,
             should_quit: false,
             connect_target: None,
+            hosts_request: None,
             biometric: cfg.biometric_unlock,
             probe_enabled: cfg.probe,
             prober: None,
             probes: HashMap::new(),
             update_check: cfg.update_check,
             update_frequency: cfg.update_frequency,
+            update_channel: cfg.update_channel,
             install_source: update::install_source(),
             update_info: None,
+            update_error: None,
+            update_prompt_visible: false,
             update_check_rx: None,
             update_apply_rx: None,
             update_applying: false,
@@ -388,13 +415,19 @@ impl SsmApp {
     /// if any update state changed (screen needs redraw).
     fn pump_update(&mut self) -> bool {
         let mut dirty = false;
-        // A completed check either surfaces a newer release or is silently
-        // dropped (already current / offline). Errors stay quiet — the updater
-        // is a convenience, not a critical path.
         if let Some(rx) = &self.update_check_rx {
             if let Ok(result) = rx.try_recv() {
-                if let Ok(Some(info)) = result {
-                    self.update_info = Some(info);
+                match result {
+                    Ok(Some(info)) => {
+                        self.update_error = None;
+                        self.update_info = Some(info);
+                        self.update_prompt_visible = true;
+                    }
+                    Ok(None) => {
+                        self.update_error = None;
+                        self.update_info = None;
+                    }
+                    Err(error) => self.update_error = Some(format!("{error:#}")),
                 }
                 self.update_check_rx = None;
                 dirty = true;
@@ -565,7 +598,10 @@ pub fn run_ssm(
     // Kick off a throttled release check in the background (self-managed installs
     // only — package-manager installs defer to their manager).
     if app.update_check && app.install_source == InstallSource::SelfManaged {
-        app.update_check_rx = Some(update::spawn_check(app.update_frequency));
+        app.update_check_rx = Some(update::spawn_check(
+            app.update_frequency,
+            app.update_channel,
+        ));
     }
 
     // Initial draw so the screen is populated before we wait for events.
@@ -635,8 +671,53 @@ pub fn run_ssm(
             do_connect_with_resume(terminal, &session, &app.cfg, app.biometric)?;
             dirty = true;
         }
+
+        if let Some(request) = app.hosts_request.take() {
+            let result = run_hosts_with_resume(terminal, request);
+            app.flash = Some(match result {
+                Ok(message) => (format!("✓ {message}"), FlashKind::Success),
+                Err(error) => (format!("✗ Hosts file update failed: {error:#}"), FlashKind::Error),
+            });
+            dirty = true;
+        }
     }
     Ok(())
+}
+
+fn run_hosts_with_resume(
+    terminal: &mut Terminal<CrosstermBackend<Stdout>>,
+    request: HostsRequest,
+) -> anyhow::Result<String> {
+    disable_raw_mode()?;
+    execute!(terminal.backend_mut(), LeaveAlternateScreen)?;
+    terminal.show_cursor()?;
+
+    println!("SSM needs administrator permission to edit /etc/hosts.");
+    let exe = std::env::current_exe()?;
+    let status = match request {
+        HostsRequest::Add { address, alias } => std::process::Command::new("sudo")
+            .arg(exe)
+            .arg("__hosts-add")
+            .arg(address)
+            .arg(alias)
+            .status(),
+        HostsRequest::Remove { alias } => std::process::Command::new("sudo")
+            .arg(exe)
+            .arg("__hosts-remove")
+            .arg(alias)
+            .status(),
+    };
+
+    enable_raw_mode()?;
+    execute!(terminal.backend_mut(), EnterAlternateScreen)?;
+    terminal.hide_cursor()?;
+    terminal.clear()?;
+
+    let status = status?;
+    if !status.success() {
+        anyhow::bail!("administrator command exited with {status}");
+    }
+    Ok("Hosts file updated".to_string())
 }
 
 fn do_connect_with_resume(
@@ -714,6 +795,7 @@ fn render_ssm(f: &mut Frame, app: &SsmApp) {
         SsmScreen::Form => render_form(f, area, app),
         SsmScreen::Search => render_search(f, area, app),
         SsmScreen::Help => render_help(f, area, app),
+        SsmScreen::About => render_about(f, area),
         SsmScreen::ConfirmDelete => render_list_with_confirm(f, area, app),
         SsmScreen::TagPick => render_tag_pick(f, area, app),
         SsmScreen::Update => render_update(f, area, app),
@@ -723,6 +805,35 @@ fn render_ssm(f: &mut Frame, app: &SsmApp) {
     if let Some(menu) = app.menu {
         render_which_key(f, area, app, menu);
     }
+    if app.update_prompt_visible && app.menu.is_none() && app.screen == SsmScreen::List {
+        render_update_prompt(f, area, app);
+    }
+}
+
+/// A non-modal notice: any normal key keeps working; U opens the update view.
+fn render_update_prompt(f: &mut Frame, area: Rect, app: &SsmApp) {
+    let Some(info) = &app.update_info else { return };
+    if area.width < 42 || area.height < 8 {
+        return;
+    }
+    let width = 58u16.min(area.width.saturating_sub(2));
+    let height = 3;
+    let rect = Rect {
+        x: area.x + area.width.saturating_sub(width + 1),
+        y: area.y + area.height.saturating_sub(height + 5),
+        width,
+        height,
+    };
+    f.render_widget(Clear, rect);
+    let message = format!(" Update v{} available · U review · Esc later ", info.latest);
+    f.render_widget(
+        Paragraph::new(Line::from(Span::styled(message, style_select()))).block(
+            Block::default()
+                .borders(Borders::ALL)
+                .border_style(style_header()),
+        ),
+        rect,
+    );
 }
 
 /// A which-key leader popup, drawn as a small bordered box in the bottom-right,
@@ -802,13 +913,9 @@ fn render_list(f: &mut Frame, area: Rect, app: &SsmApp) {
     render_session_rows(f, area, app, None);
     // A pending update takes precedence in the desc bar so it's hard to miss; the
     // tag filter (if any) otherwise shows there.
-    let desc = if let Some(info) = &app.update_info {
-        format!("▲ update available: v{}  (press U)", info.latest)
-    } else {
-        match &app.tag_filter {
-            Some(tag) => format!("tag: {tag}  (esc clears)"),
-            None => String::new(),
-        }
+    let desc = match &app.tag_filter {
+        Some(tag) => format!("tag: {tag}  (esc clears)"),
+        None => String::new(),
     };
     draw_desc(f, area, &desc, app.flash.as_ref());
     draw_footer(
@@ -1336,6 +1443,7 @@ fn render_help(f: &mut Frame, area: Rect, app: &SsmApp) {
         ("  T", "filter by tag (group view)"),
         ("  i", "import hosts from ~/.ssh/config"),
         ("  s", "settings menu (h herdr, p probe, t theme)"),
+        ("  space, v", "open About ssm and view the version"),
         ("  u", "reload sessions from disk"),
         ("  U", "check for / apply ssm updates"),
         ("  ?", "this help screen"),
@@ -1379,6 +1487,56 @@ fn render_help(f: &mut Frame, area: Rect, app: &SsmApp) {
     draw_footer(f, area, " q back ");
 }
 
+fn render_about(f: &mut Frame, area: Rect) {
+    let width = 54u16.min(area.width.saturating_sub(2));
+    let height = 12u16.min(area.height.saturating_sub(2));
+    if width < 24 || height < 7 {
+        return;
+    }
+    let rect = Rect {
+        x: area.x + (area.width - width) / 2,
+        y: area.y + (area.height - height) / 2,
+        width,
+        height,
+    };
+    f.render_widget(Clear, rect);
+    let lines = vec![
+        Line::from(Span::styled(
+            "ssm",
+            style_header().add_modifier(Modifier::BOLD),
+        )),
+        Line::from(Span::styled(
+            format!("Version {}", update::CURRENT),
+            style_select().add_modifier(Modifier::BOLD),
+        )),
+        Line::from("SSH Session Manager"),
+        Line::from(""),
+        Line::from(Span::styled(
+            "Manage and connect to your SSH hosts.",
+            style_dim(),
+        )),
+        Line::from(""),
+        Line::from(Span::styled("esc  close", style_dim())),
+    ];
+    f.render_widget(
+        Paragraph::new(lines)
+            .alignment(ratatui::layout::Alignment::Center)
+            .block(
+                Block::default()
+                    .borders(Borders::ALL)
+                    .border_style(style_header())
+                    .title(" About ssm "),
+            ),
+        rect,
+    );
+}
+
+fn handle_about_key(app: &mut SsmApp, key: KeyEvent) {
+    if matches!(key.code, KeyCode::Esc | KeyCode::Char('q') | KeyCode::Enter) {
+        app.screen = SsmScreen::List;
+    }
+}
+
 /// The self-update view: current vs. latest, and an action to apply. What it
 /// shows depends on install source and how far the background work has gotten.
 fn render_update(f: &mut Frame, area: Rect, app: &SsmApp) {
@@ -1390,6 +1548,16 @@ fn render_update(f: &mut Frame, area: Rect, app: &SsmApp) {
     lines.push(Line::from(vec![
         Span::styled(format!("{:<12}", "current"), bold),
         Span::styled(format!("v{}", update::CURRENT), style_dim()),
+    ]));
+    lines.push(Line::from(vec![
+        Span::styled(format!("{:<12}", "channel"), bold),
+        Span::styled(
+            match app.update_channel {
+                config::UpdateChannel::Stable => "stable",
+                config::UpdateChannel::Beta => "beta",
+            },
+            style_dim(),
+        ),
     ]));
 
     // Footer hint tracks which actions are live in the current state.
@@ -1428,8 +1596,19 @@ fn render_update(f: &mut Frame, area: Rect, app: &SsmApp) {
         " a apply update  r re-check  q back "
     } else if app.update_check_rx.is_some() {
         lines.push(Line::from(""));
-        lines.push(Line::from(Span::styled("Checking for updates…", style_dim())));
+        lines.push(Line::from(Span::styled(
+            "Checking for updates…",
+            style_dim(),
+        )));
         " q back "
+    } else if let Some(error) = &app.update_error {
+        lines.push(Line::from(""));
+        lines.push(Line::from(Span::styled(
+            "Update check failed:",
+            style_error(),
+        )));
+        lines.push(Line::from(Span::styled(error.clone(), style_dim())));
+        " r retry  q back "
     } else {
         lines.push(Line::from(""));
         lines.push(Line::from(Span::styled(
@@ -1462,6 +1641,16 @@ fn render_update(f: &mut Frame, area: Rect, app: &SsmApp) {
 // ── key handling ──────────────────────────────────────────────────────────────
 
 fn handle_ssm_key(app: &mut SsmApp, key: KeyEvent) {
+    if app.update_prompt_visible && app.screen == SsmScreen::List && app.menu.is_none() {
+        app.update_prompt_visible = false;
+        if matches!(key.code, KeyCode::Char('u') | KeyCode::Char('U')) {
+            app.screen = SsmScreen::Update;
+            return;
+        }
+        if key.code == KeyCode::Esc {
+            return;
+        }
+    }
     // A which-key popup captures all input until it's dismissed or acted on.
     if let Some(menu) = app.menu {
         handle_which_key(app, menu, key);
@@ -1473,6 +1662,7 @@ fn handle_ssm_key(app: &mut SsmApp, key: KeyEvent) {
         SsmScreen::Form => handle_form_key(app, key),
         SsmScreen::Search => handle_search_key(app, key),
         SsmScreen::Help => handle_help_key(app, key),
+        SsmScreen::About => handle_about_key(app, key),
         SsmScreen::Update => handle_update_key(app, key),
         SsmScreen::ConfirmDelete => handle_confirm_key(app, key),
         SsmScreen::TagPick => handle_tag_pick_key(app, key),
@@ -1484,6 +1674,14 @@ fn handle_which_key(app: &mut SsmApp, menu: WhichKey, key: KeyEvent) {
         WhichKey::Actions => match key.code {
             KeyCode::Esc | KeyCode::Char('q') => {
                 app.menu = None;
+            }
+            KeyCode::Char('h') => {
+                app.menu = None;
+                request_hosts_add(app);
+            }
+            KeyCode::Char('H') => {
+                app.menu = None;
+                request_hosts_remove(app);
             }
             KeyCode::Char('d') => {
                 app.menu = None;
@@ -1504,6 +1702,10 @@ fn handle_which_key(app: &mut SsmApp, menu: WhichKey, key: KeyEvent) {
             // Descend into the settings submenu (stay in the popup).
             KeyCode::Char('s') => {
                 app.menu = Some(WhichKey::Settings);
+            }
+            KeyCode::Char('v') => {
+                app.menu = None;
+                app.screen = SsmScreen::About;
             }
             KeyCode::Char('?') => {
                 app.menu = None;
@@ -1592,6 +1794,7 @@ fn persist_config(app: &SsmApp) -> anyhow::Result<()> {
         biometric_unlock: app.biometric,
         update_check: app.update_check,
         update_frequency: app.update_frequency,
+        update_channel: app.update_channel,
         ssh_connect_timeout: app.cfg.ssh_connect_timeout,
         ssh_control_master: app.cfg.ssh_control_master,
         ssh_control_persist: app.cfg.ssh_control_persist,
@@ -1705,6 +1908,13 @@ fn handle_list_key(app: &mut SsmApp, key: KeyEvent) {
         KeyCode::Char('U') => {
             app.screen = SsmScreen::Update;
             app.flash = None;
+            if app.update_info.is_none()
+                && app.update_check_rx.is_none()
+                && app.install_source == InstallSource::SelfManaged
+            {
+                app.update_error = None;
+                app.update_check_rx = Some(update::spawn_check(0, app.update_channel));
+            }
         }
         _ => {
             app.pending_g = false;
@@ -1892,7 +2102,8 @@ fn handle_update_key(app: &mut SsmApp, key: KeyEvent) {
                 && app.install_source == InstallSource::SelfManaged =>
         {
             app.update_info = None;
-            app.update_check_rx = Some(update::spawn_check(0));
+            app.update_error = None;
+            app.update_check_rx = Some(update::spawn_check(0, app.update_channel));
         }
         _ => {}
     }
@@ -1965,6 +2176,34 @@ fn request_delete(app: &mut SsmApp) {
     if !app.sessions.is_empty() {
         app.screen = SsmScreen::ConfirmDelete;
     }
+}
+
+fn request_hosts_add(app: &mut SsmApp) {
+    let Some(session) = app.active_session(app.idx) else {
+        app.flash = Some(("Select a session first".to_string(), FlashKind::Info));
+        return;
+    };
+    if session.host.parse::<std::net::IpAddr>().is_err() {
+        app.flash = Some((
+            "Host must be an IP address to add a hosts-file alias".to_string(),
+            FlashKind::Error,
+        ));
+        return;
+    }
+    app.hosts_request = Some(HostsRequest::Add {
+        address: session.host.clone(),
+        alias: session.name.clone(),
+    });
+}
+
+fn request_hosts_remove(app: &mut SsmApp) {
+    let Some(session) = app.active_session(app.idx) else {
+        app.flash = Some(("Select a session first".to_string(), FlashKind::Info));
+        return;
+    };
+    app.hosts_request = Some(HostsRequest::Remove {
+        alias: session.name.clone(),
+    });
 }
 
 /// Open the tag-picker screen (no-op when no session has tags).
@@ -2087,11 +2326,98 @@ mod tests {
             biometric_unlock: false,
             update_check: false,
             update_frequency: 1440,
+            update_channel: config::UpdateChannel::Stable,
             ssh_connect_timeout: 5,
             ssh_control_master: true,
             ssh_control_persist: 300,
             ssh_control_path: "~/.ssh/ssm-cm/%C".to_string(),
         })
+    }
+
+    fn update_info() -> UpdateInfo {
+        UpdateInfo {
+            latest: "1.1.0".into(),
+            current: "1.0.0".into(),
+            asset_url: "https://example.test/ssm.tar.gz".into(),
+            sha_url: "https://example.test/ssm.tar.gz.sha256".into(),
+            signature_url: "https://example.test/ssm.tar.gz.minisig".into(),
+        }
+    }
+
+    #[test]
+    fn update_notice_review_and_later_are_non_modal() {
+        let mut app = make_app();
+        app.update_info = Some(update_info());
+        app.update_prompt_visible = true;
+        handle_ssm_key(
+            &mut app,
+            KeyEvent::new(KeyCode::Char('q'), KeyModifiers::NONE),
+        );
+        assert!(!app.update_prompt_visible);
+        assert_eq!(app.screen, SsmScreen::List);
+        assert!(app.should_quit);
+
+        app.should_quit = false;
+        app.update_prompt_visible = true;
+        handle_ssm_key(&mut app, KeyEvent::new(KeyCode::Esc, KeyModifiers::NONE));
+        assert!(!app.update_prompt_visible);
+        assert_eq!(app.screen, SsmScreen::List);
+
+        app.update_prompt_visible = true;
+        handle_ssm_key(
+            &mut app,
+            KeyEvent::new(KeyCode::Char('U'), KeyModifiers::NONE),
+        );
+        assert!(!app.update_prompt_visible);
+        assert_eq!(app.screen, SsmScreen::Update);
+    }
+
+    #[test]
+    fn update_notice_does_not_capture_which_key_menu_input() {
+        let mut app = make_app();
+        app.menu = Some(WhichKey::Actions);
+        app.update_prompt_visible = true;
+        handle_ssm_key(
+            &mut app,
+            KeyEvent::new(KeyCode::Char('s'), KeyModifiers::NONE),
+        );
+        assert_eq!(app.menu, Some(WhichKey::Settings));
+        assert!(app.update_prompt_visible);
+    }
+
+    #[test]
+    fn hosts_menu_uses_session_name_and_ip_address() {
+        let mut app = make_app();
+        app.sessions = vec![Session {
+            name: "prod-api".into(),
+            host: "192.0.2.10".into(),
+            ..Session::default()
+        }];
+        app.visible = vec![0];
+        handle_which_key(
+            &mut app,
+            WhichKey::Actions,
+            KeyEvent::new(KeyCode::Char('h'), KeyModifiers::NONE),
+        );
+        assert!(matches!(
+            app.hosts_request.as_ref(),
+            Some(HostsRequest::Add { address, alias })
+                if address == "192.0.2.10" && alias == "prod-api"
+        ));
+    }
+
+    #[test]
+    fn hosts_menu_requires_ip_address() {
+        let mut app = make_app();
+        app.sessions = vec![Session {
+            name: "prod-api".into(),
+            host: "prod-api.example.com".into(),
+            ..Session::default()
+        }];
+        app.visible = vec![0];
+        request_hosts_add(&mut app);
+        assert!(app.hosts_request.is_none());
+        assert!(app.flash.as_ref().unwrap().0.contains("IP address"));
     }
 
     #[test]

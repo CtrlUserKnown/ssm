@@ -14,11 +14,12 @@ use std::path::{Path, PathBuf};
 use std::sync::mpsc::{self, Receiver};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
+use crate::config::UpdateChannel;
 use anyhow::{bail, Context, Result};
 
 /// `owner/repo` the releases are published under.
 const REPO: &str = "CtrlUserKnown/ssm";
-/// Version baked in at build time by `build.rs` (git tag → git describe → Cargo).
+/// Public major.minor version baked in by `build.rs` from the release tag or Cargo metadata.
 pub const CURRENT: &str = env!("SSM_VERSION");
 /// Target triple baked in at build time; matches the release asset name.
 const TARGET: &str = env!("SSM_TARGET");
@@ -26,10 +27,10 @@ const TARGET: &str = env!("SSM_TARGET");
 const UA: &str = "ssm-updater";
 const UPDATE_PUBLIC_KEY: &str = env!("SSM_UPDATE_PUBKEY");
 
-/// A newer release than what's running, with everything needed to fetch it.
+/// A newer release than what's running, with authenticated asset URLs.
 #[derive(Debug, Clone)]
 pub struct UpdateInfo {
-    /// The newer version, without a leading `v` (e.g. `"1.1.0"`).
+    /// The newer public version, without a leading `v` (e.g. `"1.1"`).
     pub latest: String,
     /// The version we're running now.
     pub current: String,
@@ -37,6 +38,8 @@ pub struct UpdateInfo {
     pub asset_url: String,
     /// Download URL for the `.sha256` sidecar, verified before we trust the blob.
     pub sha_url: String,
+    /// Download URL for the Minisign signature.
+    pub signature_url: String,
 }
 
 /// How this binary was installed — decides whether self-update is even allowed.
@@ -78,11 +81,10 @@ pub fn install_source() -> InstallSource {
 
 // ── check ───────────────────────────────────────────────────────────────────
 
-/// Query the Releases API. Returns `Some(info)` when a newer version exists,
-/// `None` when we're already current.
-pub fn check() -> Result<Option<UpdateInfo>> {
-    let url = format!("https://api.github.com/repos/{REPO}/releases/latest");
-    let resp: serde_json::Value = ureq::get(&url)
+/// Query published releases and choose the newest compatible update for channel.
+pub fn check(channel: UpdateChannel) -> Result<Option<UpdateInfo>> {
+    let url = format!("https://api.github.com/repos/{REPO}/releases?per_page=100");
+    let releases: Vec<serde_json::Value> = ureq::get(&url)
         .set("User-Agent", UA)
         .set("Accept", "application/vnd.github+json")
         .timeout(Duration::from_secs(10))
@@ -91,37 +93,27 @@ pub fn check() -> Result<Option<UpdateInfo>> {
         .into_json()
         .context("parsing releases JSON")?;
 
-    let tag = resp["tag_name"].as_str().unwrap_or_default();
-    let latest = tag.trim_start_matches('v').to_string();
-    if latest.is_empty() || !is_newer(&latest, CURRENT) {
-        return Ok(None);
-    }
-
-    // Asset names are fixed by build.yml: ssm-<target>.tar.gz (+ .sha256).
-    let base = format!("https://github.com/{REPO}/releases/download/{tag}/ssm-{TARGET}.tar.gz");
-    Ok(Some(UpdateInfo {
-        latest,
-        current: CURRENT.to_string(),
-        asset_url: base.clone(),
-        sha_url: format!("{base}.sha256"),
-    }))
+    Ok(select_update(&releases, CURRENT, TARGET, channel))
 }
 
 /// Spawn [`check`] on a background thread; drain the result off the channel from
 /// the render loop. The check is skipped (thread still sends `Ok(None)`) when the
 /// throttle stamp says we looked recently.
-pub fn spawn_check(frequency_minutes: u64) -> Receiver<Result<Option<UpdateInfo>>> {
+pub fn spawn_check(
+    frequency_minutes: u64,
+    channel: UpdateChannel,
+) -> Receiver<Result<Option<UpdateInfo>>> {
     let (tx, rx) = mpsc::channel();
     std::thread::Builder::new()
         .name("ssm-update-check".into())
         .spawn(move || {
-            if !should_check(frequency_minutes) {
+            if !should_check(frequency_minutes, channel) {
                 let _ = tx.send(Ok(None));
                 return;
             }
-            let result = check();
+            let result = check(channel);
             if result.is_ok() {
-                record_check();
+                record_check(channel);
             }
             let _ = tx.send(result);
         })
@@ -129,14 +121,129 @@ pub fn spawn_check(frequency_minutes: u64) -> Receiver<Result<Option<UpdateInfo>
     rx
 }
 
-/// Semver-ish compare: split on `.` and `-`, compare the numeric components.
-/// Non-numeric/pre-release suffixes are dropped, so `1.10.0 > 1.9.0` holds and a
-/// `-dirty`/`-<n>-g<sha>` dev suffix never reads as newer than a clean tag.
+#[derive(Debug, Clone, Eq, PartialEq)]
+struct ReleaseVersion {
+    major: u64,
+    minor: u64,
+    /// Stable public versions do not expose patch numbers. This accepts the
+    /// historical three-part release tags and normalizes their patch to zero.
+    beta: Option<u64>,
+}
+
+impl ReleaseVersion {
+    fn parse(version: &str) -> Option<Self> {
+        let (core, beta) = match version.split_once("-beta.") {
+            Some((core, n)) => (core, Some(parse_version_number(n)?)),
+            None => (version, None),
+        };
+        let parts: Vec<_> = core.split('.').collect();
+        if !(parts.len() == 2 || parts.len() == 3) {
+            return None;
+        }
+        if parts.len() == 3 {
+            parse_version_number(parts[2])?;
+        }
+        Some(Self {
+            major: parse_version_number(parts[0])?,
+            minor: parse_version_number(parts[1])?,
+            // Patch is accepted only to recognize pre-migration releases.
+            beta,
+        })
+    }
+
+    fn public(&self) -> String {
+        match self.beta {
+            Some(beta) => format!("{}.{}-beta.{beta}", self.major, self.minor),
+            None => format!("{}.{}", self.major, self.minor),
+        }
+    }
+}
+
+fn parse_version_number(value: &str) -> Option<u64> {
+    if value.is_empty() || (value.len() > 1 && value.starts_with('0')) {
+        return None;
+    }
+    value.parse().ok()
+}
+
+impl Ord for ReleaseVersion {
+    fn cmp(&self, other: &Self) -> std::cmp::Ordering {
+        (self.major, self.minor)
+            .cmp(&(other.major, other.minor))
+            .then_with(|| match (self.beta, other.beta) {
+                (None, None) => std::cmp::Ordering::Equal,
+                (None, Some(_)) => std::cmp::Ordering::Greater,
+                (Some(_), None) => std::cmp::Ordering::Less,
+                (Some(a), Some(b)) => a.cmp(&b),
+            })
+    }
+}
+
+impl PartialOrd for ReleaseVersion {
+    fn partial_cmp(&self, other: &Self) -> Option<std::cmp::Ordering> {
+        Some(self.cmp(other))
+    }
+}
+
 fn is_newer(latest: &str, current: &str) -> bool {
-    match (semver::Version::parse(latest), semver::Version::parse(current)) {
-        (Ok(latest), Ok(current)) => latest > current,
+    match (ReleaseVersion::parse(latest), ReleaseVersion::parse(current)) {
+        (Some(latest), Some(current)) => latest > current,
         _ => false,
     }
+}
+
+fn parse_release_version(tag: &str) -> Option<ReleaseVersion> {
+    ReleaseVersion::parse(tag.strip_prefix('v')?)
+}
+
+fn select_update(
+    releases: &[serde_json::Value],
+    current: &str,
+    target: &str,
+    channel: UpdateChannel,
+) -> Option<UpdateInfo> {
+    releases
+        .iter()
+        .filter_map(|release| {
+            if release["draft"].as_bool().unwrap_or(true) {
+                return None;
+            }
+            let prerelease = release["prerelease"].as_bool().unwrap_or(false);
+            if prerelease && channel == UpdateChannel::Stable {
+                return None;
+            }
+            let tag = release["tag_name"].as_str()?;
+            let version = parse_release_version(tag)?;
+            if !is_newer(&version.public(), current) {
+                return None;
+            }
+            let assets = release["assets"].as_array()?;
+            let archive = format!("ssm-{target}.tar.gz");
+            let archive_url = asset_url(assets, &archive)?;
+            let sha_url = asset_url(assets, &format!("{archive}.sha256"))?;
+            let signature_url = asset_url(assets, &format!("{archive}.minisig"))?;
+            let latest = version.public();
+            Some((
+                version,
+                UpdateInfo {
+                    latest,
+                    current: current.to_string(),
+                    asset_url: archive_url,
+                    sha_url,
+                    signature_url,
+                },
+            ))
+        })
+        .max_by(|(a, _), (b, _)| a.cmp(b))
+        .map(|(_, info)| info)
+}
+
+fn asset_url(assets: &[serde_json::Value], name: &str) -> Option<String> {
+    assets.iter().find_map(|asset| {
+        (asset["name"].as_str()? == name)
+            .then(|| asset["browser_download_url"].as_str().map(str::to_owned))
+            .flatten()
+    })
 }
 
 // ── apply ────────────────────────────────────────────────────────────────────
@@ -158,8 +265,7 @@ pub fn apply(info: &UpdateInfo) -> Result<()> {
 
     // 2. Verify the .sha256 sidecar before trusting a single byte of it.
     verify_sha256(&buf, &info.sha_url).context("verifying download checksum")?;
-    verify_minisign(&buf, &format!("{}.minisig", info.asset_url))
-        .context("authenticating release signature")?;
+    verify_minisign(&buf, &info.signature_url).context("authenticating release signature")?;
 
     // 3. Extract ssm-<target>/ssm from the tarball.
     let new_bin = extract_ssm_binary(&buf).context("extracting ssm binary from tarball")?;
@@ -245,8 +351,7 @@ fn verify_minisign(bytes: &[u8], signature_url: &str) -> Result<()> {
 
 fn verify_minisign_data(bytes: &[u8], signature: &str, public_key: &str) -> Result<()> {
     use minisign_verify::{PublicKey, Signature};
-    let key = PublicKey::from_base64(public_key)
-        .context("decoding pinned release key")?;
+    let key = PublicKey::from_base64(public_key).context("decoding pinned release key")?;
     let signature = Signature::decode(signature).context("decoding Minisign signature")?;
     key.verify(bytes, &signature, false)
         .context("release signature did not verify")
@@ -298,13 +403,18 @@ fn strip_quarantine(path: &Path) {
 
 /// `~/.config/ssm/.update_stamp` (or `$DOTS_SSM_DIR/.update_stamp`) — the unix
 /// timestamp of the last check, so we don't hit the API on every launch.
-fn stamp_path() -> PathBuf {
+fn stamp_path(channel: UpdateChannel) -> PathBuf {
+    let filename = match channel {
+        UpdateChannel::Stable => ".update_stamp",
+        UpdateChannel::Beta => ".update_stamp_beta",
+    };
     if let Ok(dir) = std::env::var("DOTS_SSM_DIR") {
-        return PathBuf::from(dir).join(".update_stamp");
+        return PathBuf::from(dir).join(filename);
     }
     dirs::home_dir()
         .unwrap_or_else(|| PathBuf::from("/tmp"))
-        .join(".config/ssm/.update_stamp")
+        .join(".config/ssm")
+        .join(filename)
 }
 
 fn now_secs() -> u64 {
@@ -316,8 +426,8 @@ fn now_secs() -> u64 {
 
 /// True when at least `frequency_minutes` have elapsed since the last recorded
 /// check (or when there's no stamp yet).
-fn should_check(frequency_minutes: u64) -> bool {
-    let last = std::fs::read_to_string(stamp_path())
+fn should_check(frequency_minutes: u64, channel: UpdateChannel) -> bool {
+    let last = std::fs::read_to_string(stamp_path(channel))
         .ok()
         .and_then(|s| s.trim().parse::<u64>().ok());
     match last {
@@ -327,8 +437,8 @@ fn should_check(frequency_minutes: u64) -> bool {
 }
 
 /// Record "checked just now" so the next launch respects the throttle.
-fn record_check() {
-    let path = stamp_path();
+fn record_check(channel: UpdateChannel) {
+    let path = stamp_path(channel);
     if let Some(dir) = path.parent() {
         let _ = std::fs::create_dir_all(dir);
     }
@@ -345,18 +455,103 @@ mod tests {
 
     #[test]
     fn newer_versions_compare_numerically() {
-        assert!(is_newer("1.1.0", "1.0.0"));
-        assert!(is_newer("1.10.0", "1.9.0")); // not lexicographic
-        assert!(is_newer("2.0.0", "1.99.99"));
-        assert!(!is_newer("1.0.0", "1.0.0"));
-        assert!(!is_newer("0.9.0", "1.0.0"));
+        assert!(is_newer("1.1", "1.0"));
+        assert!(is_newer("1.10", "1.9")); // not lexicographic
+        assert!(is_newer("2.0", "1.99"));
+        assert!(!is_newer("1.0", "1.0"));
+        assert!(!is_newer("0.9", "1.0"));
     }
 
     #[test]
-    fn dev_suffix_is_not_newer_than_clean_tag() {
-        // A dev build like 1.0.0-3-gabcdef-dirty must not out-rank 1.0.0.
-        assert!(is_newer("1.0.0", "1.0.0-3-gabcdef"));
-        assert!(!is_newer("1.0.0-rc.1", "1.0.0"));
+    fn beta_versions_sort_before_stable_and_by_beta_number() {
+        assert!(is_newer("1.1-beta.2", "1.1-beta.1"));
+        assert!(is_newer("1.1-beta.10", "1.1-beta.2"));
+        assert!(is_newer("1.1", "1.1-beta.10"));
+        assert!(!is_newer("1.1-beta.1", "1.1"));
+    }
+
+    #[test]
+    fn legacy_three_part_tags_normalize_to_public_versions() {
+        assert_eq!(
+            parse_release_version("v1.0.0").unwrap().public(),
+            "1.0"
+        );
+        assert_eq!(
+            parse_release_version("v1.1.0-beta.2").unwrap().public(),
+            "1.1-beta.2"
+        );
+        assert!(is_newer("1.1", "1.0.0"));
+        assert!(!is_newer("1.0", "1.0.0"));
+    }
+
+    fn release(tag: &str, prerelease: bool, draft: bool, target: &str) -> serde_json::Value {
+        let archive = format!("ssm-{target}.tar.gz");
+        serde_json::json!({
+            "tag_name": tag,
+            "prerelease": prerelease,
+            "draft": draft,
+            "assets": [
+                { "name": archive, "browser_download_url": format!("https://example.test/{tag}/{archive}") },
+                { "name": format!("{archive}.sha256"), "browser_download_url": format!("https://example.test/{tag}/{archive}.sha256") },
+                { "name": format!("{archive}.minisig"), "browser_download_url": format!("https://example.test/{tag}/{archive}.minisig") }
+            ]
+        })
+    }
+
+    #[test]
+    fn stable_channel_ignores_prereleases_and_picks_highest_stable() {
+        let releases = vec![
+            release("v1.3-beta.2", true, false, "x86_64-unknown-linux-gnu"),
+            release("v1.2", false, false, "x86_64-unknown-linux-gnu"),
+            release("v1.1", false, false, "x86_64-unknown-linux-gnu"),
+            release("v1.0.0", false, false, "x86_64-unknown-linux-gnu"),
+        ];
+        let found = select_update(
+            &releases,
+            "1.0",
+            "x86_64-unknown-linux-gnu",
+            UpdateChannel::Stable,
+        )
+        .unwrap();
+        assert_eq!(found.latest, "1.2");
+    }
+
+    #[test]
+    fn beta_channel_includes_stable_and_prerelease_versions() {
+        let releases = vec![
+            release("v1.3-beta.2", true, false, "x86_64-unknown-linux-gnu"),
+            release("v1.2", false, false, "x86_64-unknown-linux-gnu"),
+        ];
+        let found = select_update(
+            &releases,
+            "1.0",
+            "x86_64-unknown-linux-gnu",
+            UpdateChannel::Beta,
+        )
+        .unwrap();
+        assert_eq!(found.latest, "1.3-beta.2");
+    }
+
+    #[test]
+    fn release_selection_skips_drafts_invalid_tags_and_incomplete_assets() {
+        let mut incomplete = release("v1.4", false, false, "other-target");
+        incomplete["assets"] = serde_json::json!([]);
+        let releases = vec![
+            release("v9.0.0", false, true, "x86_64-unknown-linux-gnu"),
+            release("not-a-version", false, false, "x86_64-unknown-linux-gnu"),
+            incomplete,
+            release("v1.2", false, false, "x86_64-unknown-linux-gnu"),
+        ];
+        let found = select_update(
+            &releases,
+            "1.0",
+            "x86_64-unknown-linux-gnu",
+            UpdateChannel::Stable,
+        )
+        .unwrap();
+        assert_eq!(found.latest, "1.2");
+        assert!(parse_release_version("1.2").is_none());
+        assert!(parse_release_version("v01.2").is_none());
     }
 
     #[test]
