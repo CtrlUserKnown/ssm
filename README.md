@@ -134,6 +134,14 @@ you to update through that manager instead. For a first install:
 curl -fsSL https://raw.githubusercontent.com/CtrlUserKnown/ssm/main/install.sh | sh
 ```
 
+Release archives are authenticated with Minisign before installation or in-app
+replacement. Release maintainers must set the `SSM_UPDATE_PUBKEY` repository
+variable to the base64 key from their Minisign `.pub` file and the
+`SSM_MINISIGN_SECRET_KEY` Actions secret to the matching secret-key file
+contents. Set both environment variables when building/signing macOS releases.
+The installer also requires the `minisign` command and `SSM_UPDATE_PUBKEY` in
+its environment. Builds without a pinned public key cannot self-update.
+
 ## Tags, Jump Hosts & Reachability
 
 **Tags** — Sessions carry free-form tags (set them in the add/edit form as a
@@ -229,7 +237,8 @@ scripts/release-macos.sh vX.Y.Z        # x86_64 + aarch64, signed with ssm-codes
 The two steps are order-independent — whichever runs second just adds its assets
 to the Release. One Apple Silicon Mac produces both macOS arches
 (`rustup target add x86_64-apple-darwin`; Xcode ships both SDKs). Requires the
-`gh` CLI (authenticated) and the `ssm-codesign` identity from `scripts/sign-macos.sh`.
+`gh` CLI (authenticated), `minisign`, the `ssm-codesign` identity from
+`scripts/sign-macos.sh`, and the Minisign environment variables described above.
 
 **On notarization:** self-signed (not notarized) binaries launch fine on the two
 install paths that matter — `install.sh` (`curl | sh`) and the in-app self-updater

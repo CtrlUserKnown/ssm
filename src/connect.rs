@@ -24,8 +24,7 @@ pub(crate) fn expand_key_path(path: &std::path::Path) -> std::path::PathBuf {
     path.to_path_buf()
 }
 
-/// Ensure the SSH control master socket directory exists (mode 0700) and remove
-/// any stale socket files left behind from previous ssm runs.
+/// Ensure the SSH control master socket directory exists (mode 0700).
 pub fn ensure_control_socket_dir(control_path: &str) -> Result<()> {
     let expanded = expand_key_path(Path::new(control_path));
     let dir = expanded
@@ -36,19 +35,12 @@ pub fn ensure_control_socket_dir(control_path: &str) -> Result<()> {
     if !dir.exists() {
         std::fs::create_dir_all(&dir)
             .with_context(|| format!("creating control socket dir {}", dir.display()))?;
-        std::fs::set_permissions(&dir, Permissions::from_mode(0o700))
-            .with_context(|| format!("setting permissions on {}", dir.display()))?;
     }
+    std::fs::set_permissions(&dir, Permissions::from_mode(0o700))
+        .with_context(|| format!("setting permissions on {}", dir.display()))?;
 
-    // Remove stale socket files from previous runs.
-    if let Ok(entries) = std::fs::read_dir(&dir) {
-        for entry in entries.flatten() {
-            let path = entry.path();
-            if path.is_file() {
-                let _ = std::fs::remove_file(&path);
-            }
-        }
-    }
+    // Do not prune entries here. The configured path can point into a user
+    // managed directory; identifying a socket as stale requires an SSH probe.
 
     // Warn if the control path is too long for Unix domain socket limits
     // (macOS: 104 bytes, Linux: 108 bytes).
@@ -93,7 +85,7 @@ pub struct ConnectConfig {
 // ── main connect entry ────────────────────────────────────────────────────────
 
 pub fn do_connect(session: &Session, cfg: &ConnectConfig) -> Result<()> {
-    if cfg.use_herdr {
+    if cfg.use_herdr && session.identity_file.is_none() && session.ssh_config_alias.is_none() {
         connect_herdr(session)
     } else {
         connect_ssh(session, cfg)
@@ -127,14 +119,15 @@ fn connect_herdr(session: &Session) -> Result<()> {
 
 fn connect_ssh(session: &Session, cfg: &ConnectConfig) -> Result<()> {
     let mut cmd = Command::new("ssh");
-    cmd.arg("-p").arg(session.port.to_string());
-    if let Some(jump) = session
+    let uses_alias = session.ssh_config_alias.is_some();
+    if !uses_alias { cmd.arg("-p").arg(session.port.to_string()); }
+    if !uses_alias { if let Some(jump) = session
         .proxy_jump
         .as_deref()
         .filter(|j| !j.trim().is_empty())
     {
         cmd.arg("-J").arg(jump);
-    }
+    } }
     // Identity file (e.g. a `.pem` private key). ssh reads it directly — no
     // conversion needed. Refused by ssh if permissions are too open (not 0600).
     if let Some(key) = session.identity_file.as_deref() {
@@ -161,10 +154,11 @@ fn connect_ssh(session: &Session, cfg: &ConnectConfig) -> Result<()> {
     }
     // Under SSH_ASKPASS the host-key confirmation prompt can't be answered, so
     // auto-accept keys for *new* hosts (a changed key still aborts — MITM guard).
-    if !session.password.is_empty() {
+    if !session.password.is_empty() && session.identity_file.is_none() && !uses_alias {
         cmd.arg("-o").arg("StrictHostKeyChecking=accept-new");
     }
-    cmd.arg(ssh_target(session));
+    let target = session.ssh_config_alias.clone().unwrap_or_else(|| ssh_target(session));
+    cmd.arg(target);
     run_with_password(cmd, session, "ssh")
 }
 
@@ -172,8 +166,12 @@ fn connect_ssh(session: &Session, cfg: &ConnectConfig) -> Result<()> {
 /// server so ssh/herdr authenticate non-interactively. With no password we run
 /// the command untouched (key/agent auth, normal interactive prompts).
 fn run_with_password(mut cmd: Command, session: &Session, what: &str) -> Result<()> {
+    // SSH may need an interactive passphrase for an encrypted key. The stored
+    // login password is not that passphrase, so leave SSH's normal TTY prompts
+    // available for sessions that use a key or a config alias.
+    let can_use_askpass = session.identity_file.is_none() && session.ssh_config_alias.is_none();
     // Hold the askpass server for the lifetime of the child; drop tears it down.
-    let _askpass = if session.password.is_empty() {
+    let _askpass = if session.password.is_empty() || !can_use_askpass {
         None
     } else {
         match std::env::current_exe() {
@@ -419,7 +417,7 @@ mod tests {
     }
 
     #[test]
-    fn ensure_control_socket_dir_creates_and_cleans() {
+    fn ensure_control_socket_dir_preserves_user_files() {
         let tmp = tempfile::tempdir().unwrap();
         let sock_path = tmp.path().join("cm/%C");
         let sock_str = sock_path.to_string_lossy().to_string();
@@ -435,14 +433,16 @@ mod tests {
         let mode = metadata.permissions().mode();
         assert_eq!(mode & 0o777, 0o700, "expected 0700, got {:o}", mode);
 
-        // Create a stale socket file and verify it gets removed on next call.
-        let stale = dir.join("stale.sock");
-        std::fs::write(&stale, "stale").unwrap();
-        assert!(stale.is_file());
+        // Do not delete regular files or sockets from a user-managed directory.
+        let user_file = dir.join("notes.txt");
+        std::fs::write(&user_file, "keep").unwrap();
+        let stale_socket = dir.join("stale.sock");
+        let _listener = std::os::unix::net::UnixListener::bind(&stale_socket).unwrap();
 
         let result2 = ensure_control_socket_dir(&sock_str);
         assert!(result2.is_ok());
-        assert!(!stale.is_file(), "stale socket file should be removed");
+        assert_eq!(std::fs::read_to_string(user_file).unwrap(), "keep");
+        assert!(stale_socket.exists());
     }
 
     #[test]

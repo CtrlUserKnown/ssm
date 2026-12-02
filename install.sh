@@ -37,6 +37,7 @@ elif command -v wget >/dev/null 2>&1; then
 else
   err "need curl or wget to download"
 fi
+command -v minisign >/dev/null 2>&1 || err "need minisign to authenticate release archives (install minisign first)"
 
 asset="ssm-${target}.tar.gz"
 base="https://github.com/${REPO}/releases/latest/download"
@@ -47,6 +48,7 @@ trap 'rm -rf "$tmp"' EXIT
 printf 'Downloading %s…\n' "$asset"
 dl "${base}/${asset}"        "${tmp}/${asset}"        || err "download failed"
 dl "${base}/${asset}.sha256" "${tmp}/${asset}.sha256" || err "checksum download failed"
+dl "${base}/${asset}.minisig" "${tmp}/${asset}.minisig" || err "signature download failed"
 
 # ── verify checksum ───────────────────────────────────────────────────────────
 printf 'Verifying checksum…\n'
@@ -59,6 +61,8 @@ else
   err "need sha256sum or shasum to verify"
 fi
 [ "$expected" = "$actual" ] || err "checksum mismatch (expected $expected, got $actual)"
+minisign -Vm "${tmp}/${asset}" -P "${SSM_UPDATE_PUBKEY:?set SSM_UPDATE_PUBKEY to the pinned release public key}" \
+  -x "${tmp}/${asset}.minisig" >/dev/null || err "release signature verification failed"
 
 # ── extract + install ─────────────────────────────────────────────────────────
 tar -xzf "${tmp}/${asset}" -C "$tmp"

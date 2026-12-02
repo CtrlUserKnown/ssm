@@ -24,6 +24,8 @@ set -euo pipefail
 
 TAG="${1:?usage: release-macos.sh vX.Y.Z [signing-identity]}"
 IDENTITY="${2:-ssm-codesign}"
+MINISIGN_KEY="${SSM_MINISIGN_SECRET_KEY:?set SSM_MINISIGN_SECRET_KEY to the Minisign secret key file contents}"
+UPDATE_PUBKEY="${SSM_UPDATE_PUBKEY:?set SSM_UPDATE_PUBKEY to the pinned Minisign public key}"
 
 if [ "$(uname -s)" != "Darwin" ]; then
   echo "error: run this on macOS (got $(uname -s))." >&2
@@ -41,7 +43,7 @@ for target in $TARGETS; do
   echo "==> $target: building"
   rustup target add "$target" >/dev/null 2>&1 || true
   # Bake the tag in exactly as CI does (build.rs strips the leading `v`).
-  SSM_VERSION="$TAG" cargo build --release --locked --target "$target"
+  SSM_VERSION="$TAG" SSM_UPDATE_PUBKEY="$UPDATE_PUBKEY" cargo build --release --locked --target "$target"
 
   bin="target/$target/release/ssm"
   echo "==> $target: signing as '$IDENTITY'"
@@ -55,9 +57,14 @@ for target in $TARGETS; do
   cp README.md LICENSE "$dist/" 2>/dev/null || true
   tar -czf "$dist.tar.gz" "$dist"
   shasum -a 256 "$dist.tar.gz" > "$dist.tar.gz.sha256"
+  keyfile="$(mktemp)"
+  chmod 600 "$keyfile"
+  printf '%s\n' "$MINISIGN_KEY" > "$keyfile"
+  minisign -Sm "$dist.tar.gz" -s "$keyfile" -W
+  rm -f "$keyfile"
   rm -rf "$dist"
 
-  ARTIFACTS="$ARTIFACTS $dist.tar.gz $dist.tar.gz.sha256"
+  ARTIFACTS="$ARTIFACTS $dist.tar.gz $dist.tar.gz.sha256 $dist.tar.gz.minisig"
 done
 
 # Make sure the Release exists (CI may not have run yet), then upload.

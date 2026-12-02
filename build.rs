@@ -9,6 +9,9 @@ fn main() {
         .unwrap_or_else(|| std::env::var("CARGO_PKG_VERSION").unwrap_or_default());
     let version = version.trim().trim_start_matches('v');
     println!("cargo:rustc-env=SSM_VERSION={version}");
+    let update_pubkey = std::env::var("SSM_UPDATE_PUBKEY").unwrap_or_default();
+    println!("cargo:rustc-env=SSM_UPDATE_PUBKEY={update_pubkey}");
+    println!("cargo:rerun-if-env-changed=SSM_UPDATE_PUBKEY");
 
     // Target triple (e.g. x86_64-unknown-linux-gnu) — matches the release asset
     // name, so the self-updater knows exactly which tarball to fetch.

@@ -52,12 +52,16 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends libdbus-1-dev pkg-config
 
+      - name: Install Minisign
+        run: sudo apt-get install -y --no-install-recommends minisign
+
       - name: Build release binary
         env:
           # Bake the pushed tag into the binary so `ssm --version` and the
           # self-updater's version check are correct even on a shallow checkout.
           # Empty on non-tag (manual) runs, so build.rs falls back to git describe.
           SSM_VERSION: ${{ startsWith(github.ref, 'refs/tags/v') && github.ref_name || '' }}
+          SSM_UPDATE_PUBKEY: ${{ vars.SSM_UPDATE_PUBKEY }}
         run: cargo build --release --locked --target ${{ matrix.target }}
 
       - name: Package
@@ -72,6 +76,18 @@ jobs:
           tar -czf "$dist.tar.gz" "$dist"
           shasum -a 256 "$dist.tar.gz" > "$dist.tar.gz.sha256" 2>/dev/null \
             || sha256sum "$dist.tar.gz" > "$dist.tar.gz.sha256"
+          if [[ "${GITHUB_REF:-}" == refs/tags/v* ]]; then
+            test -n "$SSM_UPDATE_PUBKEY"
+            test -n "$SSM_MINISIGN_SECRET_KEY"
+            keyfile="$(mktemp)"
+            trap 'rm -f "$keyfile"' EXIT
+            chmod 600 "$keyfile"
+            printf '%s\n' "$SSM_MINISIGN_SECRET_KEY" > "$keyfile"
+            minisign -Sm "$dist.tar.gz" -s "$keyfile" -W
+          fi
+        env:
+          SSM_MINISIGN_SECRET_KEY: ${{ secrets.SSM_MINISIGN_SECRET_KEY }}
+          SSM_UPDATE_PUBKEY: ${{ vars.SSM_UPDATE_PUBKEY }}
 
       - name: Upload build artifact
         uses: actions/upload-artifact@v4
@@ -80,6 +96,7 @@ jobs:
           path: |
             ssm-${{ matrix.target }}.tar.gz
             ssm-${{ matrix.target }}.tar.gz.sha256
+            ssm-${{ matrix.target }}.tar.gz.minisig
 
       - name: Attach to release (tag pushes only)
         if: startsWith(github.ref, 'refs/tags/v')
@@ -88,3 +105,4 @@ jobs:
           files: |
             ssm-${{ matrix.target }}.tar.gz
             ssm-${{ matrix.target }}.tar.gz.sha256
+            ssm-${{ matrix.target }}.tar.gz.minisig

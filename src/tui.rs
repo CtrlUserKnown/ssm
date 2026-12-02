@@ -173,6 +173,7 @@ struct FormState {
     /// When true the selected field has keyboard focus and captures text input.
     /// When false the form is in navigation mode (j/k move between fields).
     focused: bool,
+    ssh_config_alias: Option<String>,
 }
 
 impl FormState {
@@ -192,6 +193,7 @@ impl FormState {
             mode: FormMode::Add,
             edit_idx: None,
             focused: false,
+            ssh_config_alias: None,
         }
     }
 
@@ -215,6 +217,7 @@ impl FormState {
             mode: FormMode::Edit,
             edit_idx: Some(idx),
             focused: false,
+            ssh_config_alias: s.ssh_config_alias.clone(),
         }
     }
 
@@ -222,7 +225,7 @@ impl FormState {
         let name = self.fields[0].trim().to_string();
         let host = self.fields[1].trim().to_string();
         let user = self.fields[2].trim().to_string();
-        if name.is_empty() || host.is_empty() || user.is_empty() {
+        if name.is_empty() || host.is_empty() {
             return None;
         }
         let port = self.fields[F_PORT].trim().parse::<u16>().ok()?;
@@ -250,6 +253,7 @@ impl FormState {
             tags: parse_tags(&self.fields[F_TAGS]),
             proxy_jump,
             identity_file,
+            ssh_config_alias: self.ssh_config_alias.clone(),
             password: self.fields[F_PASS].clone(),
         })
     }
@@ -260,9 +264,6 @@ impl FormState {
         }
         if self.fields[1].trim().is_empty() {
             return Some("Host is required".to_string());
-        }
-        if self.fields[2].trim().is_empty() {
-            return Some("User is required".to_string());
         }
         if self.fields[F_PORT].trim().parse::<u16>().is_err() {
             return Some("Port must be 1-65535".to_string());
@@ -352,7 +353,7 @@ impl SsmApp {
                 ssh_connect_timeout: cfg.ssh_connect_timeout,
                 ssh_control_master: cfg.ssh_control_master,
                 ssh_control_persist: cfg.ssh_control_persist,
-                ssh_control_path: "~/.ssh/ssm-cm/%C".to_string(),
+                ssh_control_path: cfg.ssh_control_path.clone(),
             },
             idx: 0,
             screen: SsmScreen::List,
@@ -480,6 +481,7 @@ impl SsmApp {
                 self.last_mtime = mtime;
                 self.rebuild_visible();
                 self.clamp_idx();
+                self.sync_probe_targets();
             }
         }
     }
@@ -1643,20 +1645,21 @@ fn save_form(app: &mut SsmApp) {
     let Some(mut session) = app.form.to_session() else {
         return;
     };
+    let mut next_sessions = app.sessions.clone();
     match app.form.mode {
         FormMode::Add => {
-            if app.sessions.iter().any(|s| s.name == session.name) {
+            if next_sessions.iter().any(|s| s.name == session.name) {
                 app.flash = Some((
                     format!("Name '{}' already exists", session.name),
                     FlashKind::Error,
                 ));
                 return;
             }
-            app.sessions.push(session);
+            next_sessions.push(session);
         }
         FormMode::Edit => {
             if let Some(raw_idx) = app.form.edit_idx {
-                if let Some(s) = app.sessions.get_mut(raw_idx) {
+                if let Some(s) = next_sessions.get_mut(raw_idx) {
                     // Keep password if form left it empty (don't wipe stored password)
                     if session.password.is_empty() {
                         session.password = s.password.clone();
@@ -1666,9 +1669,10 @@ fn save_form(app: &mut SsmApp) {
             }
         }
     }
-    if let Err(e) = save_sessions(&app.sessions) {
+    if let Err(e) = save_sessions(&next_sessions) {
         app.flash = Some((format!("✗ Save failed: {e}"), FlashKind::Error));
     } else {
+        app.sessions = next_sessions;
         app.last_mtime = sessions_mtime();
         app.rebuild_visible();
         app.clamp_idx();
@@ -1751,11 +1755,13 @@ fn handle_confirm_key(app: &mut SsmApp, key: KeyEvent) {
         KeyCode::Char('y') => {
             if let Some(&raw_idx) = app.visible.get(app.idx) {
                 let name = app.sessions[raw_idx].name.clone();
-                kr_delete(&name);
-                app.sessions.remove(raw_idx);
-                if let Err(e) = save_sessions(&app.sessions) {
+                let mut next_sessions = app.sessions.clone();
+                next_sessions.remove(raw_idx);
+                if let Err(e) = save_sessions(&next_sessions) {
                     app.flash = Some((format!("✗ Save failed: {e}"), FlashKind::Error));
                 } else {
+                    kr_delete(&name);
+                    app.sessions = next_sessions;
                     app.last_mtime = sessions_mtime();
                     app.flash = Some((format!("✓ Deleted '{name}'"), FlashKind::Success));
                 }
@@ -1891,6 +1897,7 @@ fn yank_selected(app: &mut SsmApp) {
 fn yank(text: &str) -> anyhow::Result<()> {
     use std::io::Write;
     use std::process::{Command, Stdio};
+    use std::time::{Duration, Instant};
 
     let candidates: &[(&str, &[&str])] = &[
         ("pbcopy", &[]),
@@ -1905,8 +1912,14 @@ fn yank(text: &str) -> anyhow::Result<()> {
         if let Some(stdin) = child.stdin.as_mut() {
             stdin.write_all(text.as_bytes()).ok();
         }
-        if child.wait().map(|s| s.success()).unwrap_or(false) {
-            return Ok(());
+        let deadline = Instant::now() + Duration::from_secs(2);
+        loop {
+            match child.try_wait() {
+                Ok(Some(status)) if status.success() => return Ok(()),
+                Ok(Some(_)) | Err(_) => break,
+                Ok(None) if Instant::now() < deadline => std::thread::sleep(Duration::from_millis(20)),
+                Ok(None) => { let _ = child.kill(); let _ = child.wait(); break; }
+            }
         }
     }
     anyhow::bail!("clipboard tool not found — install xclip or xsel")
@@ -1961,6 +1974,16 @@ mod tests {
         f.fields[3] = "22".to_string();
         assert!(f.validate().is_none());
         assert!(f.to_session().is_some());
+    }
+
+    #[test]
+    fn form_allows_default_ssh_user() {
+        let mut f = FormState::new_add();
+        f.fields[0] = "host".to_string();
+        f.fields[1] = "example.com".to_string();
+        f.fields[3] = "22".to_string();
+        assert!(f.validate().is_none());
+        assert_eq!(f.to_session().unwrap().user, "");
     }
 
     #[test]
@@ -2145,6 +2168,7 @@ mod tests {
             tags: vec!["prod".into(), "web".into()],
             proxy_jump: Some("bastion".into()),
             identity_file: None,
+            ssh_config_alias: None,
             password: String::new(),
         };
         let form = FormState::from_session(&s, 0);
@@ -2164,6 +2188,7 @@ mod tests {
             tags: vec![],
             proxy_jump: None,
             identity_file: Some(std::path::PathBuf::from("/home/user/.ssh/id.pem")),
+            ssh_config_alias: None,
             password: String::new(),
         };
         let form = FormState::from_session(&s, 0);
