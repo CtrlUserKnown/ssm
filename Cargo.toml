@@ -1,5 +1,5 @@
 [package]
-name = "ssm"
+name = "ssm-cli"
 version = "1.5.0"
 edition = "2021"
 description = "SSH session manager"

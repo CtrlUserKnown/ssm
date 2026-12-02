@@ -33,6 +33,14 @@ cargo build --release
 
 The binary will be at `target/release/ssm`.
 
+### From crates.io
+
+The published package is named `ssm-cli`; it installs the `ssm` executable.
+
+```sh
+cargo install ssm-cli --locked
+```
+
 ### Prerequisites (Linux)
 
 - A Secret Service daemon (e.g., `gnome-keyring` or `kwallet`) for password storage
