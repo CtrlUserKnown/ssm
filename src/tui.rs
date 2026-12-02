@@ -10,7 +10,7 @@ use crossterm::{
 };
 use ratatui::{
     backend::CrosstermBackend,
-    layout::Rect,
+    layout::{Constraint, Direction, Layout, Rect},
     style::{Modifier, Style},
     text::{Line, Span},
     widgets::{Block, Borders, Clear, Paragraph},
@@ -32,8 +32,6 @@ use crate::tui_core::{draw_desc, draw_footer, draw_header, FlashKind};
 /// Interval between full probe sweeps, and per-host connect timeout.
 const PROBE_INTERVAL: Duration = Duration::from_secs(5);
 const PROBE_TIMEOUT: Duration = Duration::from_millis(1500);
-
-const VERSION: &str = env!("SSM_VERSION");
 
 // ── screens ───────────────────────────────────────────────────────────────────
 
@@ -800,7 +798,7 @@ fn render_which_key(f: &mut Frame, area: Rect, app: &SsmApp, menu: WhichKey) {
 }
 
 fn render_list(f: &mut Frame, area: Rect, app: &SsmApp) {
-    draw_header(f, area, " ssm ", VERSION);
+    draw_header(f, area, " ssm ", "");
     render_session_rows(f, area, app, None);
     // A pending update takes precedence in the desc bar so it's hard to miss; the
     // tag filter (if any) otherwise shows there.
@@ -821,7 +819,7 @@ fn render_list(f: &mut Frame, area: Rect, app: &SsmApp) {
 }
 
 fn render_list_with_confirm(f: &mut Frame, area: Rect, app: &SsmApp) {
-    draw_header(f, area, " ssm ", VERSION);
+    draw_header(f, area, " ssm ", "");
     render_session_rows(f, area, app, None);
     if let Some(s) = app.active_session(app.idx) {
         let msg = format!("Delete '{}'? y/n", s.name);
@@ -1022,52 +1020,51 @@ fn render_form(f: &mut Frame, area: Rect, app: &SsmApp) {
         FormMode::Add => " add session ",
         FormMode::Edit => " edit session ",
     };
-    draw_header(f, area, title, VERSION);
+    draw_header(f, area, title, "");
 
-    for (i, label) in FIELD_LABELS.iter().enumerate() {
-        let y = area.y + 2 + i as u16 * 2;
-        if y + 4 >= area.y + area.height {
-            break;
-        }
-
-        let is_sel = i == app.form.cursor;
-        let editing = is_sel && app.form.focused;
-        let value = &app.form.fields[i];
-        let display = if i == F_PASS && !value.is_empty() {
-            "*".repeat(value.len())
-        } else {
-            value.clone()
-        };
-
-        let label_style = if is_sel {
-            style_select().add_modifier(Modifier::BOLD)
-        } else {
-            style_dim()
-        };
-        let val_style = if editing {
-            style_select().add_modifier(Modifier::BOLD)
-        } else if is_sel {
-            ratatui::style::Style::default().add_modifier(Modifier::BOLD)
-        } else {
-            ratatui::style::Style::default()
-        };
-        let cursor = if is_sel { "▶ " } else { "  " };
-        // The block caret only shows on the field that currently has edit focus.
-        let caret = if editing { "█" } else { "" };
-
-        f.render_widget(
-            Paragraph::new(Line::from(vec![
-                Span::styled(cursor, label_style),
-                Span::styled(format!("{:<12}", label), label_style),
-                Span::styled(format!("{display}{caret}"), val_style),
-            ])),
+    let content_y = area.y + 2;
+    let content_bottom = area.y + area.height.saturating_sub(5);
+    let content_h = content_bottom.saturating_sub(content_y);
+    let wide = area.width >= 100 && content_h >= 10;
+    let medium = !wide && area.width >= 65 && content_h >= 14;
+    let (fields_area, summary_area, compact_summary) = if wide {
+        let columns = Layout::default()
+            .direction(Direction::Horizontal)
+            .constraints([Constraint::Percentage(62), Constraint::Percentage(38)])
+            .split(Rect {
+                x: area.x + 1,
+                y: content_y,
+                width: area.width.saturating_sub(2),
+                height: content_h,
+            });
+        (columns[0], Some(columns[1]), false)
+    } else if medium {
+        let rows = Layout::default()
+            .direction(Direction::Vertical)
+            .constraints([Constraint::Min(9), Constraint::Length(5)])
+            .split(Rect {
+                x: area.x + 1,
+                y: content_y,
+                width: area.width.saturating_sub(2),
+                height: content_h,
+            });
+        (rows[0], Some(rows[1]), true)
+    } else {
+        (
             Rect {
-                x: area.x + 2,
-                y,
-                width: area.width.saturating_sub(4),
-                height: 1,
+                x: area.x + 1,
+                y: content_y,
+                width: area.width.saturating_sub(2),
+                height: content_h,
             },
-        );
+            None,
+            false,
+        )
+    };
+
+    render_form_fields(f, fields_area, app);
+    if let Some(summary_area) = summary_area {
+        render_form_summary(f, summary_area, app, compact_summary);
     }
 
     if app.form.focused {
@@ -1093,8 +1090,145 @@ fn render_form(f: &mut Frame, area: Rect, app: &SsmApp) {
     }
 }
 
+fn render_form_fields(f: &mut Frame, area: Rect, app: &SsmApp) {
+    if area.height == 0 || area.width < 18 {
+        return;
+    }
+    let mut lines = Vec::new();
+    let available = area.height as usize;
+    let mut start = 0;
+    let mut end = FIELD_COUNT;
+    if available < FIELD_COUNT + 2 {
+        let visible = available.max(1).min(FIELD_COUNT);
+        start = app.form.cursor.saturating_sub(visible / 2);
+        start = start.min(FIELD_COUNT.saturating_sub(visible));
+        end = (start + visible).min(FIELD_COUNT);
+    }
+    for i in start..end {
+        if i == 0 {
+            lines.push(Line::from(Span::styled(" CONNECTION", style_header())));
+        } else if i == 5 {
+            lines.push(Line::from(Span::styled(" OPTIONS", style_header())));
+        }
+        let selected = i == app.form.cursor;
+        let editing = selected && app.form.focused;
+        let value = &app.form.fields[i];
+        let display = if i == F_PASS && !value.is_empty() {
+            "•".repeat(value.chars().count())
+        } else if value.is_empty() {
+            "(optional)".to_string()
+        } else {
+            value.clone()
+        };
+        let label_style = if selected { style_select() } else { style_dim() };
+        let value_style = if editing {
+            style_select().add_modifier(Modifier::BOLD | Modifier::REVERSED)
+        } else if selected {
+            Style::default().add_modifier(Modifier::BOLD)
+        } else if value.is_empty() {
+            style_dim()
+        } else {
+            Style::default()
+        };
+        let mark = if editing { "✎ " } else if selected { "› " } else { "  " };
+        let required = if i == 0 || i == 1 { " *" } else { "" };
+        let caret = if editing { " █" } else { "" };
+        lines.push(Line::from(vec![
+            Span::styled(mark, label_style),
+            Span::styled(format!("{:<13}", format!("{}{}", FIELD_LABELS[i], required)), label_style),
+            Span::styled(format!("{display}{caret}"), value_style),
+        ]));
+    }
+    f.render_widget(Paragraph::new(lines), area);
+}
+
+fn render_form_summary(f: &mut Frame, area: Rect, app: &SsmApp, compact: bool) {
+    if area.width < 20 || area.height < 5 {
+        return;
+    }
+    let host = app.form.fields[1].trim();
+    let user = app.form.fields[2].trim();
+    let port = app.form.fields[F_PORT].trim();
+    let target = if host.is_empty() {
+        "<host>".to_string()
+    } else if user.is_empty() {
+        host.to_string()
+    } else {
+        format!("{user}@{host}")
+    };
+    let alias = app.form.ssh_config_alias.as_deref();
+    if compact {
+        let ready = !app.form.fields[0].trim().is_empty()
+            && !host.is_empty()
+            && port.parse::<u16>().is_ok();
+        let status = if ready { "✓ ready" } else { "○ needs details" };
+        let target_line = format!(" SSH  {target}  ·  port {}", if port.is_empty() { "<port>" } else { port });
+        let lines = vec![
+            Line::from(Span::styled(" LIVE PREVIEW", style_header())),
+            Line::from(Span::styled(target_line, style_select())),
+            Line::from(vec![
+                Span::styled(format!(" {status}"), if ready { style_select() } else { style_dim() }),
+                Span::styled("   ·   password hidden", style_dim()),
+            ]),
+        ];
+        f.render_widget(Paragraph::new(lines).wrap(ratatui::widgets::Wrap { trim: true }), area);
+        return;
+    }
+    let title = Line::from(Span::styled(" LIVE CONNECTION", style_header()));
+    let mut lines = vec![
+        title,
+        Line::from(Span::styled("┌─ SSH target", style_dim())),
+        Line::from(vec![
+            Span::styled("│  ", style_dim()),
+            Span::styled(target, style_select().add_modifier(Modifier::BOLD)),
+        ]),
+        Line::from(vec![
+            Span::styled("│  port ", style_dim()),
+            Span::styled(if port.is_empty() { "<port>" } else { port }, Style::default()),
+        ]),
+    ];
+    if !app.form.fields[F_JUMP].trim().is_empty() {
+        lines.push(Line::from(vec![
+            Span::styled("│  via ", style_dim()),
+            Span::styled(app.form.fields[F_JUMP].trim(), Style::default()),
+        ]));
+    }
+    lines.push(Line::from(Span::styled("└────────────", style_dim())));
+    if let Some(alias) = alias {
+        lines.push(Line::from(Span::styled(
+            format!(" SSH config alias: {alias}"),
+            style_dim(),
+        )));
+    }
+    lines.push(Line::from(Span::styled(" READY TO SAVE", style_header())));
+    let name_ok = !app.form.fields[0].trim().is_empty();
+    let host_ok = !host.is_empty();
+    let port_ok = port.parse::<u16>().is_ok();
+    for (label, ready) in [("Name", name_ok), ("Host", host_ok), ("Port", port_ok)] {
+        let (mark, style) = if ready { ("✓", style_select()) } else { ("○", style_dim()) };
+        lines.push(Line::from(vec![
+            Span::styled(format!(" {mark} "), style),
+            Span::styled(label, if ready { Style::default() } else { style_dim() }),
+        ]));
+    }
+    let identity = app.form.fields[F_IDENTITY].trim();
+    if !identity.is_empty() {
+        let key_exists = expand_key_path(&PathBuf::from(identity)).is_file();
+        let (mark, style) = if key_exists { ("✓", style_select()) } else { ("!", style_error()) };
+        lines.push(Line::from(vec![
+            Span::styled(format!(" {mark} "), style),
+            Span::styled("Identity file", if key_exists { Style::default() } else { style_error() }),
+        ]));
+    }
+    lines.push(Line::from(Span::styled(
+        " Password stays hidden",
+        style_dim(),
+    )));
+    f.render_widget(Paragraph::new(lines).wrap(ratatui::widgets::Wrap { trim: true }), area);
+}
+
 fn render_search(f: &mut Frame, area: Rect, app: &SsmApp) {
-    draw_header(f, area, " search sessions ", VERSION);
+    draw_header(f, area, " search sessions ", "");
     render_session_rows(f, area, app, Some(&app.search_query));
 
     let prompt_y = area.y + area.height.saturating_sub(4);
@@ -1113,7 +1247,7 @@ fn render_search(f: &mut Frame, area: Rect, app: &SsmApp) {
 }
 
 fn render_tag_pick(f: &mut Frame, area: Rect, app: &SsmApp) {
-    draw_header(f, area, " filter by tag ", VERSION);
+    draw_header(f, area, " filter by tag ", "");
 
     let tags = app.all_tags();
     let list_y = area.y + 3;
@@ -1183,7 +1317,7 @@ fn render_tag_pick(f: &mut Frame, area: Rect, app: &SsmApp) {
 }
 
 fn render_help(f: &mut Frame, area: Rect, app: &SsmApp) {
-    draw_header(f, area, " ssm help ", VERSION);
+    draw_header(f, area, " ssm help ", "");
     let lines: &[(&str, &str)] = &[
         ("Navigation", ""),
         ("  j / k", "move up/down"),
@@ -1248,7 +1382,7 @@ fn render_help(f: &mut Frame, area: Rect, app: &SsmApp) {
 /// The self-update view: current vs. latest, and an action to apply. What it
 /// shows depends on install source and how far the background work has gotten.
 fn render_update(f: &mut Frame, area: Rect, app: &SsmApp) {
-    draw_header(f, area, " ssm update ", VERSION);
+    draw_header(f, area, " ssm update ", "");
 
     let mut lines: Vec<Line> = Vec::new();
     let bold = style_header().add_modifier(Modifier::BOLD);
@@ -1639,6 +1773,18 @@ fn handle_form_edit_key(app: &mut SsmApp, key: KeyEvent) {
 /// failure sets a flash message and leaves the user in the form.
 fn save_form(app: &mut SsmApp) {
     if let Some(err) = app.form.validate() {
+        app.form.cursor = if err.starts_with("Name") {
+            0
+        } else if err.starts_with("Host") {
+            1
+        } else if err.starts_with("Port") {
+            F_PORT
+        } else if err.starts_with("Identity") {
+            F_IDENTITY
+        } else {
+            app.form.cursor
+        };
+        app.form.focused = false;
         app.flash = Some((err, FlashKind::Error));
         return;
     }
@@ -1649,6 +1795,8 @@ fn save_form(app: &mut SsmApp) {
     match app.form.mode {
         FormMode::Add => {
             if next_sessions.iter().any(|s| s.name == session.name) {
+                app.form.cursor = 0;
+                app.form.focused = false;
                 app.flash = Some((
                     format!("Name '{}' already exists", session.name),
                     FlashKind::Error,
