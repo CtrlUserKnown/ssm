@@ -24,6 +24,7 @@ pub const CURRENT: &str = env!("SSM_VERSION");
 const TARGET: &str = env!("SSM_TARGET");
 /// GitHub requires a User-Agent on every API request.
 const UA: &str = "ssm-updater";
+const UPDATE_PUBLIC_KEY: &str = env!("SSM_UPDATE_PUBKEY");
 
 /// A newer release than what's running, with everything needed to fetch it.
 #[derive(Debug, Clone)]
@@ -132,10 +133,10 @@ pub fn spawn_check(frequency_minutes: u64) -> Receiver<Result<Option<UpdateInfo>
 /// Non-numeric/pre-release suffixes are dropped, so `1.10.0 > 1.9.0` holds and a
 /// `-dirty`/`-<n>-g<sha>` dev suffix never reads as newer than a clean tag.
 fn is_newer(latest: &str, current: &str) -> bool {
-    fn parts(v: &str) -> Vec<u64> {
-        v.split(['.', '-']).filter_map(|p| p.parse().ok()).collect()
+    match (semver::Version::parse(latest), semver::Version::parse(current)) {
+        (Ok(latest), Ok(current)) => latest > current,
+        _ => false,
     }
-    parts(latest) > parts(current)
 }
 
 // ── apply ────────────────────────────────────────────────────────────────────
@@ -157,6 +158,8 @@ pub fn apply(info: &UpdateInfo) -> Result<()> {
 
     // 2. Verify the .sha256 sidecar before trusting a single byte of it.
     verify_sha256(&buf, &info.sha_url).context("verifying download checksum")?;
+    verify_minisign(&buf, &format!("{}.minisig", info.asset_url))
+        .context("authenticating release signature")?;
 
     // 3. Extract ssm-<target>/ssm from the tarball.
     let new_bin = extract_ssm_binary(&buf).context("extracting ssm binary from tarball")?;
@@ -224,6 +227,29 @@ fn verify_sha256(bytes: &[u8], sha_url: &str) -> Result<()> {
         bail!("checksum mismatch (expected {expected}, got {actual})");
     }
     Ok(())
+}
+
+fn verify_minisign(bytes: &[u8], signature_url: &str) -> Result<()> {
+    if UPDATE_PUBLIC_KEY.trim().is_empty() {
+        bail!("this build has no pinned release verification key");
+    }
+    let signature = ureq::get(signature_url)
+        .set("User-Agent", UA)
+        .timeout(Duration::from_secs(15))
+        .call()
+        .context("downloading release signature")?
+        .into_string()
+        .context("reading release signature")?;
+    verify_minisign_data(bytes, &signature, UPDATE_PUBLIC_KEY.trim())
+}
+
+fn verify_minisign_data(bytes: &[u8], signature: &str, public_key: &str) -> Result<()> {
+    use minisign_verify::{PublicKey, Signature};
+    let key = PublicKey::from_base64(public_key)
+        .context("decoding pinned release key")?;
+    let signature = Signature::decode(signature).context("decoding Minisign signature")?;
+    key.verify(bytes, &signature, false)
+        .context("release signature did not verify")
 }
 
 fn hex_lower(bytes: &[u8]) -> String {
@@ -329,7 +355,19 @@ mod tests {
     #[test]
     fn dev_suffix_is_not_newer_than_clean_tag() {
         // A dev build like 1.0.0-3-gabcdef-dirty must not out-rank 1.0.0.
-        assert!(!is_newer("1.0.0", "1.0.0-3-gabcdef"));
+        assert!(is_newer("1.0.0", "1.0.0-3-gabcdef"));
+        assert!(!is_newer("1.0.0-rc.1", "1.0.0"));
+    }
+
+    #[test]
+    fn minisign_accepts_valid_and_rejects_tampered_data() {
+        let key = "RWQf6LRCGA9i53mlYecO4IzT51TGPpvWucNSCh1CBM0QTaLn73Y7GFO3";
+        let signature = "untrusted comment: signature from minisign secret key\n\
+RUQf6LRCGA9i559r3g7V1qNyJDApGip8MfqcadIgT9CuhV3EMhHoN1mGTkUidF/z7SrlQgXdy8ofjb7bNJJylDOocrCo8KLzZwo=\n\
+trusted comment: timestamp:1556193335\tfile:test\n\
+y/rUw2y8/hOUYjZU71eHp/Wo1KZ40fGy2VJEDl34XMJM+TX48Ss/17u3IvIfbVR1FkZZSNCisQbuQY+bHwhEBg==";
+        assert!(verify_minisign_data(b"test", signature, key).is_ok());
+        assert!(verify_minisign_data(b"tampered", signature, key).is_err());
     }
 
     #[test]

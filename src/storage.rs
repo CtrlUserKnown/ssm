@@ -19,6 +19,16 @@ pub struct Session {
     /// passed to ssh as `-J`. `None` means a direct connection.
     #[serde(default)]
     pub proxy_jump: Option<String>,
+    /// Optional path to a private key file (e.g. a `.pem` file) passed to ssh
+    /// as `-i`. Stored as an absolute path; `None` means password/agent auth.
+    #[serde(default)]
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub identity_file: Option<PathBuf>,
+    /// OpenSSH config alias. When set, OpenSSH resolves the target and all
+    /// directives from the user's config instead of SSM overriding them.
+    #[serde(default)]
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub ssh_config_alias: Option<String>,
     #[serde(skip)]
     pub password: String,
 }
@@ -32,6 +42,8 @@ impl Default for Session {
             port: 22,
             tags: Vec::new(),
             proxy_jump: None,
+            identity_file: None,
+            ssh_config_alias: None,
             password: String::new(),
         }
     }
@@ -104,7 +116,7 @@ pub fn load_sessions_from(path: &Path) -> Result<Vec<Session>> {
         // Migration: old format stored password in JSON
         if let Some(pw) = v.get("password").and_then(|p| p.as_str()) {
             if !pw.is_empty() {
-                kr_store(&s.name, pw).ok();
+                kr_store(&s.name, pw).with_context(|| format!("migrating password for '{}' to keychain", s.name))?;
                 migrated = true;
             }
         }
@@ -117,7 +129,7 @@ pub fn load_sessions_from(path: &Path) -> Result<Vec<Session>> {
 
     // Re-save without the plaintext passwords if migration happened
     if migrated {
-        save_sessions_to(&sessions, path).ok();
+        save_sessions_to(&sessions, path).context("saving migrated sessions")?;
     }
 
     Ok(sessions)
@@ -137,7 +149,7 @@ pub fn save_sessions_to(sessions: &[Session], path: &Path) -> Result<()> {
     // Persist non-empty passwords to keychain
     for s in sessions {
         if !s.password.is_empty() {
-            kr_store(&s.name, &s.password).ok();
+            kr_store(&s.name, &s.password).with_context(|| format!("storing password for '{}' in keychain", s.name))?;
         }
     }
 
@@ -177,6 +189,7 @@ mod tests {
             host: "192.168.1.1".to_string(),
             user: "admin".to_string(),
             port: 22,
+            identity_file: None,
             password: "secret".to_string(),
             ..Session::default()
         };
@@ -251,6 +264,8 @@ mod tests {
             port: 22,
             tags: vec!["prod".to_string(), "web".to_string()],
             proxy_jump: Some("bastion".to_string()),
+            identity_file: None,
+            ssh_config_alias: None,
             password: String::new(),
         };
         save_sessions_to(&[s], &path).unwrap();
@@ -273,5 +288,29 @@ mod tests {
         assert_eq!(loaded.len(), 1);
         assert!(loaded[0].tags.is_empty());
         assert!(loaded[0].proxy_jump.is_none());
+    }
+
+    #[test]
+    fn identity_file_roundtrip() {
+        let tmp = tempdir().unwrap();
+        let path = tmp.path().join("sessions.json");
+
+        let s = Session {
+            name: "prod".to_string(),
+            host: "10.0.0.1".to_string(),
+            user: "root".to_string(),
+            port: 22,
+            identity_file: Some(PathBuf::from("/home/user/.ssh/id.pem")),
+            password: String::new(),
+            ..Session::default()
+        };
+        save_sessions_to(&[s], &path).unwrap();
+
+        let loaded = load_sessions_from(&path).unwrap();
+        assert_eq!(loaded.len(), 1);
+        assert_eq!(
+            loaded[0].identity_file.as_deref(),
+            Some(std::path::Path::new("/home/user/.ssh/id.pem"))
+        );
     }
 }

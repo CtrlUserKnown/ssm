@@ -12,6 +12,7 @@
 use std::collections::{HashMap, VecDeque};
 use std::net::{TcpStream, ToSocketAddrs};
 use std::sync::mpsc::{self, Receiver, Sender};
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 use std::thread;
 use std::time::{Duration, Instant};
@@ -100,7 +101,8 @@ fn sparkline(samples: impl Iterator<Item = f64>) -> String {
 /// Owns the background probe thread and the channel of results.
 pub struct Prober {
     targets: Arc<Mutex<Vec<(String, u16)>>>,
-    rx: Receiver<(String, u16, Latency)>,
+    rx: Receiver<(u64, String, u16, Latency)>,
+    generation: Arc<AtomicU64>,
     // Kept alive for the process; the thread exits when the receiver drops.
     _handle: thread::JoinHandle<()>,
 }
@@ -112,15 +114,18 @@ impl Prober {
         let targets: Arc<Mutex<Vec<(String, u16)>>> = Arc::new(Mutex::new(Vec::new()));
         let (tx, rx): (Sender<_>, Receiver<_>) = mpsc::channel();
         let thread_targets = Arc::clone(&targets);
+        let generation = Arc::new(AtomicU64::new(0));
+        let thread_generation = Arc::clone(&generation);
 
         let handle = thread::Builder::new()
             .name("ssm-prober".to_string())
-            .spawn(move || probe_loop(thread_targets, tx, interval, timeout))
+            .spawn(move || probe_loop(thread_targets, thread_generation, tx, interval, timeout))
             .expect("spawn prober thread");
 
         Self {
             targets,
             rx,
+            generation,
             _handle: handle,
         }
     }
@@ -129,29 +134,37 @@ impl Prober {
     pub fn set_targets(&self, new_targets: Vec<(String, u16)>) {
         if let Ok(mut t) = self.targets.lock() {
             *t = new_targets;
+            self.generation.fetch_add(1, Ordering::Relaxed);
         }
     }
 
     /// Pull all probe results that have arrived since the last call.
     pub fn drain(&self) -> Vec<(String, u16, Latency)> {
-        self.rx.try_iter().collect()
+        let generation = self.generation.load(Ordering::Relaxed);
+        self.rx.try_iter().filter_map(|(g, h, p, l)| (g == generation).then_some((h, p, l))).collect()
     }
 }
 
 fn probe_loop(
     targets: Arc<Mutex<Vec<(String, u16)>>>,
-    tx: Sender<(String, u16, Latency)>,
+    generation: Arc<AtomicU64>,
+    tx: Sender<(u64, String, u16, Latency)>,
     interval: Duration,
     timeout: Duration,
 ) {
     loop {
         let snapshot = targets.lock().map(|t| t.clone()).unwrap_or_default();
-        for (host, port) in &snapshot {
-            let latency = probe_one(host, *port, timeout);
-            // A send error means the main thread (and receiver) is gone — exit.
-            if tx.send((host.clone(), *port, latency)).is_err() {
-                return;
-            }
+        let gen = generation.load(Ordering::Relaxed);
+        let mut handles = Vec::with_capacity(snapshot.len());
+        for (host, port) in snapshot {
+            let tx = tx.clone();
+            handles.push(thread::spawn(move || {
+                let latency = probe_one(&host, port, timeout);
+                let _ = tx.send((gen, host, port, latency));
+            }));
+        }
+        for handle in handles {
+            let _ = handle.join();
         }
         thread::sleep(interval);
     }

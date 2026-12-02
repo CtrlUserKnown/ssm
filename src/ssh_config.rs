@@ -2,10 +2,9 @@
 //!
 //! ssm doesn't speak the SSH protocol itself — it shells out to `ssh` — so it
 //! can lean on the config a user already maintains. This parser walks the file
-//! and turns each concrete `Host` block into a [`Session`], carrying across the
-//! handful of directives ssm models: `HostName`, `Port`, `User`, and
-//! `ProxyJump`. Wildcard blocks (`Host *`, `Host web-*`) are patterns rather
-//! than real hosts, so they're skipped.
+//! and turns each concrete `Host` alias into a [`Session`]. OpenSSH resolves
+//! HostName, IdentityFile, ProxyJump, includes, and other directives at connect
+//! time, avoiding a partial reimplementation of ssh_config semantics.
 
 use std::path::{Path, PathBuf};
 
@@ -42,11 +41,9 @@ pub fn parse_ssh_config_str(text: &str) -> Vec<Session> {
     // Push the in-progress block if it names a concrete, connectable host.
     let flush = |cur: Option<Session>, out: &mut Vec<Session>| {
         if let Some(mut s) = cur {
-            // `Host foo` with no `HostName` still connects to `foo`.
-            if s.host.is_empty() {
-                s.host = s.name.clone();
-            }
             if !s.name.is_empty() {
+                s.ssh_config_alias = Some(s.name.clone());
+                s.host = s.name.clone();
                 out.push(s);
             }
         }
@@ -64,45 +61,15 @@ pub fn parse_ssh_config_str(text: &str) -> Vec<Session> {
             None => continue,
         };
 
-        match key.to_lowercase().as_str() {
-            "host" => {
-                flush(current.take(), &mut sessions);
-                // A `Host` line can list several aliases/patterns. Take the
-                // first concrete (wildcard-free) alias as the session name.
-                let alias = value.split_whitespace().find(|a| !is_pattern(a));
-                current = alias.map(|a| Session {
-                    name: a.to_string(),
-                    ..Session::default()
-                });
-            }
-            "hostname" => {
-                if let Some(s) = current.as_mut() {
-                    s.host = value.to_string();
-                }
-            }
-            "port" => {
-                if let Some(s) = current.as_mut() {
-                    if let Ok(p) = value.parse::<u16>() {
-                        s.port = p;
-                    }
-                }
-            }
-            "user" => {
-                if let Some(s) = current.as_mut() {
-                    s.user = value.to_string();
-                }
-            }
-            "proxyjump" => {
-                if let Some(s) = current.as_mut() {
-                    // `none` explicitly disables a jump inherited from a wider block.
-                    s.proxy_jump = if value.eq_ignore_ascii_case("none") {
-                        None
-                    } else {
-                        Some(value.to_string())
-                    };
-                }
-            }
-            _ => {}
+        if key.eq_ignore_ascii_case("host") {
+            flush(current.take(), &mut sessions);
+            // A `Host` line can list several aliases/patterns. Take the
+            // first concrete (wildcard-free) alias as the session name.
+            let alias = value.split_whitespace().find(|a| !is_pattern(a));
+            current = alias.map(|a| Session {
+                name: a.to_string(),
+                ..Session::default()
+            });
         }
     }
     flush(current.take(), &mut sessions);
@@ -158,9 +125,10 @@ Host web
         let s = parse_ssh_config_str(cfg);
         assert_eq!(s.len(), 1);
         assert_eq!(s[0].name, "web");
-        assert_eq!(s[0].host, "10.0.0.1");
-        assert_eq!(s[0].user, "deploy");
-        assert_eq!(s[0].port, 2222);
+        assert_eq!(s[0].host, "web");
+        assert!(s[0].user.is_empty());
+        assert_eq!(s[0].port, 22);
+        assert_eq!(s[0].ssh_config_alias.as_deref(), Some("web"));
     }
 
     #[test]
@@ -192,7 +160,7 @@ Host internal
     ProxyJump bastion
 ";
         let s = parse_ssh_config_str(cfg);
-        assert_eq!(s[0].proxy_jump.as_deref(), Some("bastion"));
+        assert_eq!(s[0].ssh_config_alias.as_deref(), Some("internal"));
     }
 
     #[test]
@@ -200,8 +168,8 @@ Host internal
         let cfg = "Host=api\n\tHostName = api.example.com\n\tPort=443\n";
         let s = parse_ssh_config_str(cfg);
         assert_eq!(s[0].name, "api");
-        assert_eq!(s[0].host, "api.example.com");
-        assert_eq!(s[0].port, 443);
+        assert_eq!(s[0].host, "api");
+        assert_eq!(s[0].port, 22);
     }
 
     #[test]
