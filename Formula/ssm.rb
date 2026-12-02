@@ -2,7 +2,7 @@ class Ssm < Formula
   desc "SSH session manager with a terminal user interface"
   homepage "https://github.com/CtrlUserKnown/ssm"
   url "https://static.crates.io/crates/ssm-cli/ssm-cli-1.5.0.crate"
-  sha256 "0b7d22affd20f5572eb89f6feaa9c23e5c323ea9ab764f86184fd95ae2720067"
+  sha256 "e4aef34be596124040667a0534193e50fbd0c1760b1aaaf054101146e3d61a52"
   license "BSD-3-Clause"
 
   depends_on "rust" => :build

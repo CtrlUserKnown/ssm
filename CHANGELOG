@@ -1,18 +1,20 @@
 # Changelog
 
-## [1.5.0] - 2026-12-02
+## [1.5] - 2026-12-02
 
 ### Added
 
+- In-app update checks with stable and beta release channels
+- Hosts-file aliases for saved SSH sessions
 - SSH private-key file support, including `.pem` identities
 - Signed self-updates and an installation script for GitHub Release binaries
 
 ### Changed
 
-- Improved SSH setup, session handling, probing, and release version reporting
-- Updated the project metadata and site to version 1.5.0
+- Public release and displayed version format now uses `major.minor`
+- Improved SSH setup, session handling, and probing
 
-## [1.0.0] - 2026-07-20
+## [1.0] - 2026-07-20
 
 ### Added
 

@@ -26,6 +26,14 @@ fn default_ssh_control_path() -> String {
     "~/.ssh/ssm-cm/%C".to_string()
 }
 
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum UpdateChannel {
+    #[default]
+    Stable,
+    Beta,
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(default)]
 pub struct SsmConfig {
@@ -45,6 +53,8 @@ pub struct SsmConfig {
     pub update_check: bool,
     /// Minutes between update checks, throttled via a stamp file. 1440 = daily.
     pub update_frequency: u64,
+    /// Release channel used by the background update check. Stable by default.
+    pub update_channel: UpdateChannel,
     /// Timeout in seconds for SSH connections. 0 means use the system default.
     #[serde(default = "default_ssh_connect_timeout")]
     pub ssh_connect_timeout: u64,
@@ -70,6 +80,7 @@ impl Default for SsmConfig {
             biometric_unlock: false,
             update_check: true,
             update_frequency: 1440,
+            update_channel: UpdateChannel::Stable,
             ssh_connect_timeout: 5,
             ssh_control_master: true,
             ssh_control_persist: 300,
@@ -137,6 +148,7 @@ mod tests {
             biometric_unlock: true,
             update_check: false,
             update_frequency: 60,
+            update_channel: UpdateChannel::Stable,
             ssh_connect_timeout: 10,
             ssh_control_master: false,
             ssh_control_persist: 60,
@@ -150,6 +162,7 @@ mod tests {
         assert!(parsed.biometric_unlock);
         assert!(!parsed.update_check);
         assert_eq!(parsed.update_frequency, 60);
+        assert_eq!(parsed.update_channel, UpdateChannel::Stable);
         assert_eq!(parsed.ssh_connect_timeout, 10);
         assert!(!parsed.ssh_control_master);
         assert_eq!(parsed.ssh_control_persist, 60);
@@ -161,6 +174,13 @@ mod tests {
         let parsed: SsmConfig = toml::from_str("").unwrap();
         assert!(parsed.update_check);
         assert_eq!(parsed.update_frequency, 1440);
+        assert_eq!(parsed.update_channel, UpdateChannel::Stable);
+    }
+
+    #[test]
+    fn update_channel_parses_beta() {
+        let parsed: SsmConfig = toml::from_str("update_channel = 'beta'").unwrap();
+        assert_eq!(parsed.update_channel, UpdateChannel::Beta);
     }
 
     #[test]
