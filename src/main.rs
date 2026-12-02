@@ -46,6 +46,20 @@ enum Add {
         #[arg(short = 'k', long = "key", value_name = "PATH")]
         key: PathBuf,
     },
+    /// Internal privileged operation used by the TUI.
+    #[command(name = "__hosts-add", hide = true)]
+    HostsAdd {
+        #[arg(value_name = "IP")]
+        address: String,
+        #[arg(value_name = "ALIAS")]
+        alias: String,
+    },
+    /// Internal privileged operation used by the TUI.
+    #[command(name = "__hosts-remove", hide = true)]
+    HostsRemove {
+        #[arg(value_name = "ALIAS")]
+        alias: String,
+    },
 }
 
 fn main() -> anyhow::Result<()> {
@@ -62,6 +76,8 @@ fn main() -> anyhow::Result<()> {
     if let Some(add) = cli.add {
         match add {
             Add::SshKeys { spec, key } => return cli_add_ssh_keys(&spec, key),
+            Add::HostsAdd { address, alias } => return ssm::hosts::add_entry(&address, &alias),
+            Add::HostsRemove { alias } => return ssm::hosts::remove_entry(&alias),
         }
     }
 

@@ -1,7 +1,7 @@
 name: build
 
-# Produces the Linux release binaries and attaches them to a GitHub Release. Run
-# it manually (workflow_dispatch) or by pushing a version tag like `v0.1.0`.
+# Produces Linux release binaries and attaches them to a draft GitHub Release.
+# Publishing happens after the locally signed macOS assets are uploaded.
 #
 # macOS is deliberately NOT built here. Without an Apple Developer account we
 # can't notarize in CI, and the stable self-signed identity that keeps biometric
@@ -34,6 +34,12 @@ jobs:
     steps:
       - name: Checkout
         uses: actions/checkout@v4
+
+      - name: Validate release version and changelog
+        if: startsWith(github.ref, 'refs/tags/')
+        run: |
+          python3 scripts/validate-release.py "$GITHUB_REF_NAME"
+          python3 scripts/release-notes.py "$GITHUB_REF_NAME" > "$RUNNER_TEMP/release-notes.md"
 
       - name: Install Rust (stable, ${{ matrix.target }})
         uses: dtolnay/rust-toolchain@stable
@@ -106,3 +112,6 @@ jobs:
             ssm-${{ matrix.target }}.tar.gz
             ssm-${{ matrix.target }}.tar.gz.sha256
             ssm-${{ matrix.target }}.tar.gz.minisig
+          body_path: ${{ runner.temp }}/release-notes.md
+          draft: true
+          prerelease: ${{ startsWith(github.ref, 'refs/tags/') && contains(github.ref_name, '-') }}

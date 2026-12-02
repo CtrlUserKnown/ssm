@@ -13,16 +13,14 @@
 #     (default: ssm-codesign) present in your keychain.
 #
 # Usage:
-#   scripts/release-macos.sh vX.Y.Z [SIGNING_IDENTITY]
+#   scripts/release-macos.sh vX.Y[-beta.N] [SIGNING_IDENTITY]
 #
-# Order of operations for a release:
-#   1. git tag -a vX.Y.Z -m "…" && git push origin main --follow-tags   (CI builds Linux)
-#   2. scripts/release-macos.sh vX.Y.Z                                    (this: uploads macOS)
-# The two steps are order-independent — whichever runs second just adds its
-# assets to the existing Release.
+# Push a validated version tag and wait for Linux CI to upload assets, then run
+# this script. It publishes the draft only after all four platform bundles are
+# present with their checksum and signature sidecars.
 set -euo pipefail
 
-TAG="${1:?usage: release-macos.sh vX.Y.Z [signing-identity]}"
+TAG="${1:?usage: release-macos.sh vX.Y[-beta.N] [signing-identity]}"
 IDENTITY="${2:-ssm-codesign}"
 MINISIGN_KEY="${SSM_MINISIGN_SECRET_KEY:?set SSM_MINISIGN_SECRET_KEY to the Minisign secret key file contents}"
 UPDATE_PUBKEY="${SSM_UPDATE_PUBKEY:?set SSM_UPDATE_PUBKEY to the pinned Minisign public key}"
@@ -35,6 +33,7 @@ fi
 # Resolve the repo root so the script works from anywhere.
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 cd "$ROOT"
+python3 scripts/validate-release.py "$TAG"
 
 TARGETS="aarch64-apple-darwin x86_64-apple-darwin"
 ARTIFACTS=""
@@ -70,11 +69,33 @@ done
 # Make sure the Release exists (CI may not have run yet), then upload.
 if ! gh release view "$TAG" >/dev/null 2>&1; then
   echo "==> creating release $TAG"
-  gh release create "$TAG" --title "ssm $TAG" --generate-notes
+  notes="$(mktemp)"
+  python3 scripts/release-notes.py "$TAG" > "$notes"
+  if [[ "$TAG" == *-* ]]; then
+    gh release create "$TAG" --draft --prerelease --title "ssm $TAG" --notes-file "$notes"
+  else
+    gh release create "$TAG" --draft --title "ssm $TAG" --notes-file "$notes"
+  fi
+  rm -f "$notes"
 fi
 
 echo "==> uploading macOS assets to $TAG"
 # shellcheck disable=SC2086
 gh release upload "$TAG" $ARTIFACTS --clobber
 
-echo "Done. macOS tarballs attached to release $TAG."
+echo "==> checking complete release assets"
+release_assets="$(gh release view "$TAG" --json assets --jq '.assets[].name')"
+for target in x86_64-unknown-linux-gnu aarch64-unknown-linux-gnu aarch64-apple-darwin x86_64-apple-darwin; do
+  asset="ssm-${target}.tar.gz"
+  for required in "$asset" "$asset.sha256" "$asset.minisig"; do
+    if ! printf '%s\n' "$release_assets" | grep -Fxq "$required"; then
+      echo "error: release is missing $required; leaving it as a draft" >&2
+      exit 1
+    fi
+  done
+done
+
+release_id="$(gh release view "$TAG" --json databaseId --jq '.databaseId')"
+gh api --method PATCH "repos/{owner}/{repo}/releases/${release_id}" -F draft=false
+
+echo "Done. Release $TAG is published and ready for update checks."

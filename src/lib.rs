@@ -7,6 +7,7 @@
 pub mod askpass;
 pub mod config;
 pub mod connect;
+pub mod hosts;
 pub mod probe;
 pub mod security;
 pub mod ssh_config;
